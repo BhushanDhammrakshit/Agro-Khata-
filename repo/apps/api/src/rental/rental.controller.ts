@@ -1,0 +1,130 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { Roles } from '../common/decorators/roles.decorator';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { UserRole } from '../entities/user.entity';
+import {
+  CreateDriverPayoutDto,
+  CreateMaintenanceDto,
+  CreateRenterDto,
+  CreateRentalExpenseDto,
+  CreateRentalTripDto,
+  CreateVehicleDocumentDto,
+  UpdateMaintenanceStatusDto,
+  UpdateRenterDto,
+  UpdateTripStatusDto,
+} from './rental.dto';
+import { RentalService } from './rental.service';
+
+const WRITE_ROLES = [UserRole.OWNER, UserRole.STAFF];
+
+@Controller()
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class RentalController {
+  constructor(private readonly rentalService: RentalService) {}
+
+  @Get('renters')
+  listRenters() {
+    return this.rentalService.listRenters();
+  }
+
+  @Post('renters')
+  @Roles(...WRITE_ROLES)
+  createRenter(@Body() dto: CreateRenterDto) {
+    return this.rentalService.createRenter(dto);
+  }
+
+  @Patch('renters/:id')
+  @Roles(...WRITE_ROLES)
+  updateRenter(@Param('id') id: string, @Body() dto: UpdateRenterDto) {
+    return this.rentalService.updateRenter(id, dto);
+  }
+
+  @Delete('renters/:id')
+  @Roles(...WRITE_ROLES)
+  deleteRenter(@Param('id') id: string) {
+    return this.rentalService.deleteRenter(id);
+  }
+
+  @Get('trips')
+  listTrips() {
+    return this.rentalService.listTrips();
+  }
+
+  @Post('trips')
+  @Roles(...WRITE_ROLES)
+  createTrip(@Body() dto: CreateRentalTripDto) {
+    return this.rentalService.createTrip(dto);
+  }
+
+  @Patch('trips/:id/status')
+  @Roles(...WRITE_ROLES)
+  updateTripStatus(@Param('id') id: string, @Body() dto: UpdateTripStatusDto) {
+    return this.rentalService.updateTripStatus(id, dto);
+  }
+
+  @Get('maintenance')
+  listMaintenance() {
+    return this.rentalService.listMaintenance();
+  }
+
+  @Post('maintenance')
+  @Roles(...WRITE_ROLES)
+  createMaintenance(@Body() dto: CreateMaintenanceDto) {
+    return this.rentalService.createMaintenance(dto);
+  }
+
+  @Patch('maintenance/:id/status')
+  @Roles(...WRITE_ROLES)
+  updateMaintenanceStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateMaintenanceStatusDto,
+  ) {
+    return this.rentalService.updateMaintenanceStatus(id, dto);
+  }
+
+  @Get('rental-expenses')
+  listRentalExpenses() {
+    return this.rentalService.listRentalExpenses();
+  }
+
+  @Post('rental-expenses')
+  @Roles(...WRITE_ROLES)
+  createRentalExpense(@Body() dto: CreateRentalExpenseDto) {
+    return this.rentalService.createRentalExpense(dto);
+  }
+
+  @Get('driver-payouts')
+  listDriverPayouts() {
+    return this.rentalService.listDriverPayouts();
+  }
+
+  @Post('driver-payouts')
+  @Roles(...WRITE_ROLES)
+  createDriverPayout(@Body() dto: CreateDriverPayoutDto) {
+    return this.rentalService.createDriverPayout(dto);
+  }
+
+  @Get('vehicles/:vehicleId/documents')
+  listVehicleDocuments(@Param('vehicleId') vehicleId: string) {
+    return this.rentalService.listVehicleDocuments(vehicleId);
+  }
+
+  @Post('vehicles/:vehicleId/documents')
+  @Roles(...WRITE_ROLES)
+  createVehicleDocument(
+    @Param('vehicleId') vehicleId: string,
+    @Body() dto: CreateVehicleDocumentDto,
+  ) {
+    return this.rentalService.createVehicleDocument(vehicleId, dto);
+  }
+}

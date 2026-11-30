@@ -24,6 +24,10 @@ export class UsersService {
     const manager = this.tenantContext.getManager();
     const user = await manager.getRepository(User).findOneBy({ id });
     if (!user) throw new NotFoundException('User not found.');
+    const tenant = await manager.getRepository(Tenant).findOneBy({ id: user.tenantId });
+    if (tenant) {
+      Object.assign(user, { businessType: tenant.businessType });
+    }
     return user;
   }
 

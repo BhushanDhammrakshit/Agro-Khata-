@@ -1,5 +1,10 @@
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
+export enum BusinessType {
+  RETAIL = 'retail',
+  VEHICLE_RENTAL = 'vehicle_rental',
+}
+
 @Entity('tenants')
 export class Tenant {
   @PrimaryGeneratedColumn('uuid')
@@ -52,6 +57,15 @@ export class Tenant {
 
   @Column({ name: 'signature_url', nullable: true })
   signatureUrl?: string;
+
+  @Column({ name: 'business_type', type: 'enum', enum: BusinessType, enumName: 'business_type', default: BusinessType.RETAIL })
+  businessType: BusinessType;
+
+  @Column({ name: 'rental_invoice_prefix', nullable: true })
+  rentalInvoicePrefix?: string;
+
+  @Column({ name: 'next_rental_invoice_seq', type: 'bigint', default: 1 })
+  nextRentalInvoiceSeq: string;
 
   @Column({ name: 'default_language', default: 'en' })
   defaultLanguage: string;

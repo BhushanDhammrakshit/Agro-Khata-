@@ -103,6 +103,9 @@ export interface TenantSummary {
   logoUrl?: string;
   signatureUrl?: string;
   defaultLanguage: string;
+  businessType: "retail" | "vehicle_rental";
+  rentalInvoicePrefix?: string;
+  nextRentalInvoiceSeq?: string;
 }
 
 export interface DashboardKpis {
@@ -194,12 +197,14 @@ export interface AuthUser {
   email: string;
   role: "owner" | "staff" | "viewer";
   tenantId: string;
+  businessType?: "retail" | "vehicle_rental";
   hasPassword?: boolean;
 }
 
 export interface CompanyChoice {
   tenantId: string;
   companyName: string;
+  businessType: "retail" | "vehicle_rental";
   role: AuthUser["role"];
 }
 
@@ -258,6 +263,93 @@ export interface Driver {
   phone?: string;
   isActive: boolean;
   canDelete?: boolean;
+}
+
+export interface RentalRenter {
+  id: string;
+  name: string;
+  phone?: string;
+  alternate_phone?: string;
+  renter_type: "individual" | "company";
+  do_not_rent: boolean;
+  total_trips: number;
+  outstanding_balance: string;
+}
+
+export interface RentalTrip {
+  id: string;
+  trip_no: string;
+  renter_id: string;
+  renter_name: string;
+  vehicle_id: string;
+  vehicle_no: string;
+  driver_id?: string;
+  driver_name?: string;
+  pickup_location?: string;
+  destination?: string;
+  starts_at: string;
+  expected_end_at: string;
+  actual_end_at?: string;
+  status: "booked" | "ongoing" | "completed" | "cancelled";
+  pricing_type: string;
+  rate: string;
+  final_amount: string;
+  total_received: string;
+  balance_due: string;
+  notes?: string;
+  km_driven?: string;
+}
+
+export interface RentalMaintenance {
+  id: string;
+  vehicle_id: string;
+  vehicle_no: string;
+  maintenance_type: string;
+  maintenance_date: string;
+  cost: string;
+  status: "in_progress" | "completed";
+  description?: string;
+}
+
+export interface DriverPayout {
+  id: string;
+  driver_id: string;
+  driver_name: string;
+  period_from: string;
+  period_to: string;
+  base_pay: string;
+  trip_allowances: string;
+  advances_deducted: string;
+  net_paid: string;
+  payment_date: string;
+  payment_mode: string;
+  trip_numbers: string[];
+}
+
+export interface RentalExpense {
+  id: string;
+  expense_type: "trip" | "general";
+  trip_id?: string;
+  trip_no?: string;
+  vehicle_id?: string;
+  vehicle_no?: string;
+  driver_name?: string;
+  expense_date: string;
+  category: string;
+  amount: string;
+  paid_by: "owner" | "driver" | "renter";
+  payment_mode: string;
+  notes?: string;
+}
+
+export interface VehicleDocument {
+  id: string;
+  vehicle_id: string;
+  document_type: string;
+  document_number?: string;
+  file_name?: string;
+  file_url: string;
+  created_at: string;
 }
 
 export interface Vehicle {
@@ -564,6 +656,12 @@ export const api = {
     ownerPhone?: string;
     ownerEmail: string;
     password: string;
+    businessType?: "retail" | "vehicle_rental";
+    rentalInvoicePrefix?: string;
+    defaultPricingUnit?: "per_day" | "per_km" | "per_hour" | "fixed_package";
+    gstEnabled?: boolean;
+    gstRate?: number;
+    reminderLeadDays?: number;
   }) => request<{ tenant: TenantSummary; owner: Partial<AuthUser> }>("/tenants/register", {
     method: "POST",
     body: JSON.stringify(dto),
@@ -692,6 +790,34 @@ export const api = {
     request<{ id: string } | Vehicle>(`/vehicles/${id}`, { method: "DELETE" }).finally(() => invalidate("/vehicles")),
   reactivateVehicle: (id: string) =>
     request<Vehicle>(`/vehicles/${id}/reactivate`, { method: "POST" }).finally(() => invalidate("/vehicles")),
+  listVehicleDocuments: (vehicleId: string) =>
+    cachedRequest<VehicleDocument[]>(`/vehicles/${vehicleId}/documents`, LIST_TTL),
+  createVehicleDocument: (vehicleId: string, dto: { documentType: string; documentNumber?: string; fileName?: string; fileData: string }) =>
+    request<VehicleDocument>(`/vehicles/${vehicleId}/documents`, { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate(`/vehicles/${vehicleId}/documents`)),
+
+  listRenters: () => cachedRequest<RentalRenter[]>("/renters", LIST_TTL),
+  createRenter: (dto: { name: string; phone?: string; alternatePhone?: string; address?: string; renterType?: "individual" | "company"; notes?: string; doNotRent?: boolean }) =>
+    request<RentalRenter>("/renters", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/renters")),
+  updateRenter: (id: string, dto: { name: string; phone?: string; alternatePhone?: string; address?: string; renterType?: "individual" | "company"; notes?: string; doNotRent?: boolean }) =>
+    request<RentalRenter>(`/renters/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/renters")),
+  deleteRenter: (id: string) =>
+    request<{ id: string }>(`/renters/${id}`, { method: "DELETE" }).finally(() => invalidate("/renters")),
+  listRentalTrips: () => cachedRequest<RentalTrip[]>("/trips", LIST_TTL),
+  createRentalTrip: (dto: { renterId: string; vehicleId: string; driverId?: string; selfDrive?: boolean; pickupLocation?: string; destination?: string; startsAt: string; expectedEndAt: string; pricingType: string; rate: string; advanceReceived?: string; securityDeposit?: string; paymentMode?: string; notes?: string }) =>
+    request<RentalTrip>("/trips", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/trips")),
+  updateRentalTripStatus: (id: string, dto: { status: "ongoing" | "completed" | "cancelled"; actualEndAt?: string; kmDriven?: string }) =>
+    request<RentalTrip>(`/trips/${id}/status`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/trips")),
+  listRentalMaintenance: () => cachedRequest<RentalMaintenance[]>("/maintenance", LIST_TTL),
+  createRentalMaintenance: (dto: { vehicleId: string; maintenanceType: string; maintenanceDate: string; cost: string; description?: string; status?: "in_progress" | "completed"; nextServiceDate?: string }) =>
+    request<RentalMaintenance>("/maintenance", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/maintenance")),
+  updateRentalMaintenanceStatus: (id: string, status: "in_progress" | "completed") =>
+    request<RentalMaintenance>(`/maintenance/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }).finally(() => invalidate("/maintenance")),
+  listRentalExpenses: () => cachedRequest<RentalExpense[]>("/rental-expenses", LIST_TTL),
+  createRentalExpense: (dto: { expenseType: "trip" | "general"; tripId?: string; vehicleId?: string; expenseDate: string; category: string; amount: string; paidBy: "owner" | "driver" | "renter"; paymentMode: string; notes?: string }) =>
+    request<RentalExpense>("/rental-expenses", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/rental-expenses")),
+  listDriverPayouts: () => cachedRequest<DriverPayout[]>("/driver-payouts", LIST_TTL),
+  createDriverPayout: (dto: { driverId: string; tripIds: string[]; periodFrom: string; periodTo: string; basePay?: string; tripAllowances?: string; advancesDeducted?: string; netPaid: string; paymentDate: string; paymentMode: string; notes?: string }) =>
+    request<DriverPayout>("/driver-payouts", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/driver-payouts")),
 
   // Warm the cache with reference + session data so it's ready across the app on load.
   prefetch: () => {

@@ -17,6 +17,19 @@ export default async function DashboardPage() {
     { label: "Total Payable",        value: kpis?.totalPayable,       color: "text-[var(--color-accent-dark)]", href: "/reports/outstanding?type=payable" },
     { label: "Expenses This Month",  value: kpis?.expensesThisMonth,  color: "text-[var(--color-overdue)]", href: "/expenses" },
   ];
+  const isRental = tenant?.businessType === "vehicle_rental";
+  const quickActions = isRental
+    ? [
+        { href: "/trips", label: "+ Book a Trip", primary: true },
+        { href: "/rental/expenses", label: "+ Record Expense", primary: false },
+        { href: "/renters", label: "+ Add Renter", primary: false },
+      ]
+    : [
+        { href: "/sales-invoices/new", label: "+ New Sale Invoice", primary: true },
+        { href: "/purchase-invoices/new", label: "+ New Purchase Invoice", primary: false },
+        { href: "/expenses", label: "+ Record Expense", primary: false },
+        { href: "/transactions", label: "+ Log Transaction", primary: false },
+      ];
 
   return (
     <AppShell title="Dashboard" tenantName={tenant?.name}>
@@ -39,18 +52,14 @@ export default async function DashboardPage() {
       </div>
 
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Link href="/sales-invoices/new" className="flex items-center justify-center border border-[var(--color-ink)] bg-[var(--color-ink)] p-5 text-sm font-bold text-[var(--color-paper-light)] hover:bg-[var(--color-ink-soft)] dark:border-[var(--color-accent-dark-theme)] dark:bg-[var(--color-accent-dark-theme)] dark:text-[#1E1F2B] dark:hover:bg-[var(--color-accent-strong-dark)]">
-          + New Sale Invoice
-        </Link>
-        <Link href="/purchase-invoices/new" className="flex items-center justify-center border border-[var(--color-border)] bg-[var(--color-paper-light)] p-5 text-sm font-bold text-[var(--color-ink)] hover:bg-[var(--color-paper)]">
-          + New Purchase Invoice
-        </Link>
-        <Link href="/expenses" className="flex items-center justify-center border border-[var(--color-border)] bg-[var(--color-paper-light)] p-5 text-sm font-bold text-[var(--color-ink)] hover:bg-[var(--color-paper)]">
-          + Record Expense
-        </Link>
-        <Link href="/transactions" className="flex items-center justify-center border border-[var(--color-border)] bg-[var(--color-paper-light)] p-5 text-sm font-bold text-[var(--color-ink)] hover:bg-[var(--color-paper)]">
-          + Log Transaction
-        </Link>
+        {quickActions.map((action) => (
+          <Link key={action.href} href={action.href}
+            className={action.primary
+              ? "flex items-center justify-center border border-[var(--color-ink)] bg-[var(--color-ink)] p-5 text-sm font-bold text-[var(--color-paper-light)] hover:bg-[var(--color-ink-soft)] dark:border-[var(--color-accent-dark-theme)] dark:bg-[var(--color-accent-dark-theme)] dark:text-[#1E1F2B] dark:hover:bg-[var(--color-accent-strong-dark)]"
+              : "flex items-center justify-center border border-[var(--color-border)] bg-[var(--color-paper-light)] p-5 text-sm font-bold text-[var(--color-ink)] hover:bg-[var(--color-paper)]"}>
+            {action.label}
+          </Link>
+        ))}
       </div>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">

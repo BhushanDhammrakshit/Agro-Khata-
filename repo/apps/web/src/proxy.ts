@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 // key cookies by domain, not port). In production, put both behind the same
 // domain (e.g. via reverse proxy) or switch to a Next.js API route that
 // proxies to the backend and sets its own cookie.
-const PROTECTED_PREFIXES = ["/dashboard", "/settings", "/parties", "/customers", "/suppliers", "/drivers", "/vehicles", "/items", "/sales-invoices", "/purchase-invoices", "/expenses", "/reports", "/profile"];
+const PROTECTED_PREFIXES = ["/dashboard", "/settings", "/parties", "/customers", "/suppliers", "/drivers", "/vehicles", "/items", "/sales-invoices", "/purchase-invoices", "/expenses", "/reports", "/profile", "/renters", "/trips", "/maintenance", "/driver-payouts"];
 const SUPERADMIN_PROTECTED_PREFIXES = ["/superadmin/dashboard"];
 // TEMP: route guard disabled for UI review without a running backend.
 // Delete this line (and the check below) once the backend is up again.
@@ -48,6 +48,10 @@ export const config = {
     "/expenses/:path*",
     "/reports/:path*",
     "/profile/:path*",
+    "/renters/:path*",
+    "/trips/:path*",
+    "/maintenance/:path*",
+    "/driver-payouts/:path*",
     "/superadmin/dashboard/:path*",
   ],
 };

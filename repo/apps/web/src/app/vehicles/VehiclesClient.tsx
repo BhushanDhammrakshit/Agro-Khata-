@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { api, ApiError, Expense, PaymentMode, Vehicle } from "@/lib/api";
+import { api, ApiError, Expense, PaymentMode, Vehicle, VehicleDocument } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -14,6 +14,7 @@ import { AutocompleteInput } from "@/components/ui/AutocompleteInput";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { inputClass, tableWrapClass, tdClass, thClass } from "@/components/ui/styles";
 import { formatINR } from "@/lib/currency";
+import { useAppUser } from "@/lib/AppUserContext";
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -162,7 +163,86 @@ function VehicleExpensesPanel({ vehicleId }: { vehicleId: string }) {
   );
 }
 
+function VehicleDocumentsPanel({ vehicleId }: { vehicleId: string }) {
+  const [documents, setDocuments] = useState<VehicleDocument[]>([]);
+  const [documentType, setDocumentType] = useState("RC");
+  const [documentNumber, setDocumentNumber] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    api.listVehicleDocuments(vehicleId)
+      .then(setDocuments)
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load vehicle documents."))
+      .finally(() => setLoading(false));
+  }, [vehicleId]);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!file) return;
+    if (file.size > 3_500_000) {
+      setError("Choose a file smaller than 3.5 MB.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const fileData = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read the file."));
+        reader.onerror = () => reject(new Error("Could not read the file."));
+        reader.readAsDataURL(file);
+      });
+      await api.createVehicleDocument(vehicleId, {
+        documentType,
+        documentNumber: documentNumber || undefined,
+        fileName: file.name,
+        fileData,
+      });
+      setFile(null);
+      setDocumentNumber("");
+      setDocuments(await api.listVehicleDocuments(vehicleId));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Failed to save document.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Vehicle documents</h3>
+      <p className="mt-1 text-xs text-slate-500">Files are stored with this business and are not automatically expired or deleted.</p>
+      <form onSubmit={submit} className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <select value={documentType} onChange={(e) => setDocumentType(e.target.value)} className={inputClass}>
+          {["RC", "Insurance", "PUC", "Permit", "Fitness", "Other"].map((kind) => <option key={kind}>{kind}</option>)}
+        </select>
+        <input value={documentNumber} onChange={(e) => setDocumentNumber(e.target.value)} placeholder="Document number (optional)" className={inputClass} />
+        <input required type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={inputClass} />
+        <Button type="submit" disabled={!file || saving}>{saving ? "Saving…" : "Save document"}</Button>
+      </form>
+      {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+      {loading ? <p className="mt-3 text-sm text-slate-500">Loading documents…</p> : documents.length === 0
+        ? <p className="mt-3 text-sm text-slate-500">No documents saved yet.</p>
+        : <ul className="mt-3 divide-y divide-slate-100">
+          {documents.map((doc) => (
+            <li key={doc.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+              <span>{doc.document_type}{doc.document_number ? ` · ${doc.document_number}` : ""}</span>
+              <a href={doc.file_url} download={doc.file_name ?? "vehicle-document"} className="text-emerald-700 hover:underline">
+                {doc.file_name ?? "Download"}
+              </a>
+            </li>
+          ))}
+        </ul>}
+    </div>
+  );
+}
+
 export function VehiclesClient({ initialVehicles }: { initialVehicles: Vehicle[] }) {
+  const { me } = useAppUser();
+  const rentalBusiness = me?.businessType === "vehicle_rental";
   const [vehicles, setVehicles] = useState<Vehicle[]>(initialVehicles);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -246,7 +326,7 @@ export function VehiclesClient({ initialVehicles }: { initialVehicles: Vehicle[]
   function menuItems(vehicle: Vehicle): ActionsMenuItem[] {
     return [
       { key: "edit", label: "Edit", icon: EditIcon, onClick: () => beginEdit(vehicle) },
-      { key: "expenses", label: expandedVehicleId === vehicle.id ? "Hide expenses" : "Expenses", icon: ListIcon, onClick: () => toggleExpenses(vehicle.id) },
+      { key: "expenses", label: expandedVehicleId === vehicle.id ? "Hide details" : rentalBusiness ? "Documents" : "Expenses", icon: ListIcon, onClick: () => toggleExpenses(vehicle.id) },
       vehicle.isActive
         ? { key: "deactivate", label: vehicle.canDelete ? "Delete" : "Deactivate", icon: DeleteIcon, tone: "danger", onClick: () => setDeleteTarget(vehicle) }
         : { key: "reactivate", label: "Reactivate", icon: RestoreIcon, onClick: () => handleReactivate(vehicle) },
@@ -327,7 +407,9 @@ export function VehiclesClient({ initialVehicles }: { initialVehicles: Vehicle[]
               </button>
               {expandedVehicleId === vehicle.id && (
                 <div className="mt-3">
-                  <VehicleExpensesPanel vehicleId={vehicle.id} />
+                  {rentalBusiness
+                    ? <VehicleDocumentsPanel vehicleId={vehicle.id} />
+                    : <VehicleExpensesPanel vehicleId={vehicle.id} />}
                 </div>
               )}
             </article>
@@ -364,7 +446,9 @@ export function VehiclesClient({ initialVehicles }: { initialVehicles: Vehicle[]
                   {expandedVehicleId === v.id && (
                     <tr>
                       <td colSpan={5} className="bg-slate-50 p-4">
-                        <VehicleExpensesPanel vehicleId={v.id} />
+                        {rentalBusiness
+                          ? <VehicleDocumentsPanel vehicleId={v.id} />
+                          : <VehicleExpensesPanel vehicleId={v.id} />}
                       </td>
                     </tr>
                   )}

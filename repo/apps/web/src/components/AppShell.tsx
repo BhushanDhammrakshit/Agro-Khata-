@@ -78,6 +78,16 @@ const SETTINGS_ITEMS = [
   { href: "/settings/audit-log", label: "Audit Log" },
 ];
 
+const RENTAL_NAV_ITEMS = [
+  { href: "/dashboard", label: "Dashboard", icon: Icon.Dashboard },
+  { href: "/vehicles", label: "Vehicles", icon: Icon.Vehicles },
+  { href: "/drivers", label: "Drivers", icon: Icon.Drivers },
+  { href: "/renters", label: "Renters", icon: Icon.Customers },
+  { href: "/trips", label: "Trips", icon: Icon.Transactions },
+  { href: "/rental/expenses", label: "Expenses & Maintenance", icon: Icon.Expenses },
+  { href: "/driver-payouts", label: "Driver Payouts", icon: Icon.Drivers },
+];
+
 /* ─── company dropdown ───────────────────────────────────────────────────── */
 function CompanyDropdown({
   me,
@@ -92,7 +102,10 @@ function CompanyDropdown({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const currentName = companies.find((c) => c.tenantId === me.tenantId)?.companyName ?? "Company";
+  const current = companies.find((c) => c.tenantId === me.tenantId);
+  const currentName = current?.companyName ?? "Company";
+  const typeLabel = (businessType: "retail" | "vehicle_rental") =>
+    businessType === "vehicle_rental" ? "Rental" : "Retail";
 
   useEffect(() => {
     function handle(e: MouseEvent) {
@@ -118,7 +131,9 @@ function CompanyDropdown({
                 {c.tenantId === me.tenantId
                   ? <svg className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" viewBox="0 0 20 20" fill="currentColor">{Icon.Check}</svg>
                   : <span className="w-3.5 shrink-0" />}
-                <span className="truncate">{c.companyName}</span>
+                <span className="min-w-0 truncate">
+                  {c.companyName} <span className="text-slate-400">· {typeLabel(c.businessType)}</span>
+                </span>
               </button>
             ))}
             <div className="my-1 border-t border-slate-100" />
@@ -137,7 +152,9 @@ function CompanyDropdown({
     <div ref={ref} className="relative">
       <button onClick={() => setOpen((o) => !o)}
         className="flex w-full cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-emerald-400 hover:text-emerald-700 focus:outline-none dark:hover:text-emerald-400">
-        <span className="truncate">{currentName}</span>
+        <span className="truncate">
+          {currentName} <span className="text-slate-400">· {typeLabel(current?.businessType ?? "retail")}</span>
+        </span>
         <svg className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} viewBox="0 0 20 20" fill="currentColor">{Icon.ChevronD}</svg>
       </button>
       {open && (
@@ -148,7 +165,9 @@ function CompanyDropdown({
               {c.tenantId === me.tenantId
                 ? <svg className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" viewBox="0 0 20 20" fill="currentColor">{Icon.Check}</svg>
                 : <span className="w-3.5 shrink-0" />}
-              <span className="truncate">{c.companyName}</span>
+              <span className="min-w-0 truncate">
+                {c.companyName} <span className="text-slate-400">· {typeLabel(c.businessType)}</span>
+              </span>
             </button>
           ))}
           <div className="my-1 border-t border-slate-100" />
@@ -188,6 +207,8 @@ function Sidebar({
   onMobileClose: () => void;
 }) {
   const [reportsOpen, setReportsOpen] = useState(false);
+  const rentalActive = me?.businessType === "vehicle_rental";
+  const navItems = rentalActive ? RENTAL_NAV_ITEMS : NAV_ITEMS;
   // Mobile drawer always shows full labels, independent of the desktop icon-only preference.
   const effectiveCollapsed = collapsed && !mobileOpen;
 
@@ -242,7 +263,7 @@ function Sidebar({
 
       {/* Nav links */}
       <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2 lg:p-3">
-        {NAV_ITEMS.map((item) => navLink(item.href, item.label, item.icon))}
+        {navItems.map((item) => navLink(item.href, item.label, item.icon))}
 
         {/* Reports section */}
         {!effectiveCollapsed && <p className="mt-3 px-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400">Reports</p>}

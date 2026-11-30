@@ -26,6 +26,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
 import { TransactionsModule } from './transactions/transactions.module';
 import { ContactModule } from './contact/contact.module';
 import { BackupModule } from './backup/backup.module';
+import { RentalModule } from './rental/rental.module';
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { BackupModule } from './backup/backup.module';
     TransactionsModule,
     ContactModule,
     BackupModule,
+    RentalModule,
   ],
   controllers: [AppController],
   providers: [
