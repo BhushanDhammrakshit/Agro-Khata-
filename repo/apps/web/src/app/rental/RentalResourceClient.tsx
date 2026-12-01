@@ -963,7 +963,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
           <div className={tableWrapClass}>
             {resource === "renters" && (
               <table className="w-full border-collapse text-sm">
-                <thead><tr>{["Renter", "Phone", "Trips", "Outstanding", "Status", "Actions"].map((x) => <th key={x} className={thClass}>{x}</th>)}</tr></thead>
+                <thead><tr>{["Renter", "Phone", "Trips", "Balance Due", "Status", "Actions"].map((x) => <th key={x} className={thClass}>{x}</th>)}</tr></thead>
                 <tbody>{renters.map((r) => <tr key={r.id}>
                   <td className={tdClass}>{r.name}</td><td className={tdClass}>{r.phone ?? "—"}</td>
                   <td className={tdClass}>{r.total_trips}</td><td className={tdClass}>{formatAmount(r.outstanding_balance)}</td>

@@ -51,7 +51,7 @@ export default function RentalReportsPage() {
   const filteredPayouts = useMemo(() => payouts.filter((payout) => payout.payment_date >= from && payout.payment_date <= to), [payouts, from, to]);
 
   const tripRevenue = filteredTrips.filter((trip) => trip.status !== "cancelled").reduce((sum, trip) => sum + Number(trip.final_amount || 0), 0);
-  const tripOutstanding = filteredTrips.reduce((sum, trip) => sum + Number(trip.balance_due || 0), 0);
+  const tripBalanceDue = filteredTrips.reduce((sum, trip) => sum + Number(trip.balance_due || 0), 0);
   const totalExpenses = filteredExpenses.reduce((sum, expense) => sum + Number(expense.amount), 0);
   const totalMaintenance = filteredMaintenance.reduce((sum, record) => sum + Number(record.cost), 0);
   const totalPayouts = filteredPayouts.reduce((sum, payout) => sum + Number(payout.net_paid), 0);
@@ -68,9 +68,9 @@ export default function RentalReportsPage() {
             { header: "Vehicle", key: "vehicle", width: 16, type: "text" },
             { header: "Status", key: "status", width: 14, type: "text" },
             { header: "Revenue", key: "revenue", width: 16, type: "currency" },
-            { header: "Outstanding", key: "outstanding", width: 16, type: "currency" },
+            { header: "Balance Due", key: "balance_due", width: 16, type: "currency" },
           ],
-          rows: filteredTrips.map((trip) => ({ trip: trip.trip_no, renter: trip.renter_name, vehicle: trip.vehicle_no, status: trip.status, revenue: Number(trip.final_amount), outstanding: Number(trip.balance_due) })),
+          rows: filteredTrips.map((trip) => ({ trip: trip.trip_no, renter: trip.renter_name, vehicle: trip.vehicle_no, status: trip.status, revenue: Number(trip.final_amount), balance_due: Number(trip.balance_due) })),
         });
       } else if (tab === "expenses") {
         await downloadStyledExcel({
@@ -143,7 +143,7 @@ export default function RentalReportsPage() {
                   ["Rental Expenses", totalExpenses, "text-red-600"],
                   ["Maintenance", totalMaintenance, "text-red-600"],
                   ["Driver Payouts", totalPayouts, "text-red-600"],
-                  ["Trip Outstanding", tripOutstanding, "text-amber-700"],
+                  ["Trip Balance Due", tripBalanceDue, "text-amber-700"],
                 ].map(([label, value, color]) => (
                   <Card key={String(label)}><p className="text-xs text-slate-500">{label}</p><p className={`mt-2 text-xl font-semibold ${color}`}>{amount(Number(value))}</p></Card>
                 ))}
@@ -151,7 +151,7 @@ export default function RentalReportsPage() {
               <Card>
                 <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Renter Balances</h2>
                 <div className={tableWrapClass}>
-                  <table className="w-full text-sm"><thead><tr>{["Renter", "Trips", "Outstanding"].map((h) => <th key={h} className={thClass}>{h}</th>)}</tr></thead>
+                  <table className="w-full text-sm"><thead><tr>{["Renter", "Trips", "Balance Due"].map((h) => <th key={h} className={thClass}>{h}</th>)}</tr></thead>
                     <tbody>{renters.map((renter) => <tr key={renter.id}><td className={tdClass}>{renter.name}</td><td className={tdClass}>{renter.total_trips}</td><td className={tdClass}>{amount(renter.outstanding_balance)}</td></tr>)}</tbody>
                   </table>
                 </div>
@@ -160,7 +160,7 @@ export default function RentalReportsPage() {
           )}
 
           {tab === "trips" && (
-            <div className={tableWrapClass}><table className="w-full text-sm"><thead><tr>{["Trip", "Renter", "Vehicle", "Dates", "Status", "Revenue", "Outstanding"].map((h) => <th key={h} className={thClass}>{h}</th>)}</tr></thead>
+            <div className={tableWrapClass}><table className="w-full text-sm"><thead><tr>{["Trip", "Renter", "Vehicle", "Dates", "Status", "Revenue", "Balance Due"].map((h) => <th key={h} className={thClass}>{h}</th>)}</tr></thead>
               <tbody>{filteredTrips.map((trip) => <tr key={trip.id}><td className={tdClass}>{trip.trip_no}</td><td className={tdClass}>{trip.renter_name}</td><td className={tdClass}>{trip.vehicle_no}</td><td className={tdClass}>{new Date(trip.starts_at).toLocaleDateString("en-IN")}</td><td className={tdClass}>{trip.status}</td><td className={tdClass}>{amount(trip.final_amount)}</td><td className={tdClass}>{amount(trip.balance_due)}</td></tr>)}</tbody>
             </table></div>
           )}

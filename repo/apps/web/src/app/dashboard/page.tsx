@@ -17,7 +17,7 @@ export default async function DashboardPage() {
         { label: "Rental Revenue This Month", value: rentalKpis?.revenueThisMonth, format: "currency" as const, color: "text-[var(--color-teal)]", href: "/reports/rental" },
         { label: "Trips This Month", value: rentalKpis?.tripsThisMonth, format: "count" as const, color: "text-[var(--color-ink)]", href: "/trips" },
         { label: "Active Trips", value: rentalKpis?.activeTrips, format: "count" as const, color: "text-[var(--color-info)]", href: "/trips" },
-        { label: "Renter Outstanding", value: rentalKpis?.renterOutstanding, format: "currency" as const, color: "text-[var(--color-accent-dark)]", href: "/reports/rental" },
+        { label: "Renter Balance Due", value: rentalKpis?.renterOutstanding, format: "currency" as const, color: "text-[var(--color-accent-dark)]", href: "/reports/rental" },
         { label: "Operating Costs This Month", value: rentalKpis?.operatingCostsThisMonth, format: "currency" as const, color: "text-[var(--color-overdue)]", href: "/rental/expenses" },
         { label: "Available Vehicles", value: rentalKpis?.availableVehicles, format: "count" as const, color: "text-[var(--color-ink)]", href: "/vehicles" },
       ]
