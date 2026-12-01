@@ -26,6 +26,7 @@ export function useFloatingPosition(
   open: boolean,
   minWidth = 0,
   minSpace = 120,
+  maxWidth = Number.POSITIVE_INFINITY,
 ): FloatingRect | null {
   const [rect, setRect] = useState<FloatingRect | null>(null);
 
@@ -44,7 +45,10 @@ export function useFloatingPosition(
       const viewportHeight = vv ? vv.height : window.innerHeight;
       const viewportWidth = vv ? vv.width : window.innerWidth;
 
-      const width = Math.max(r.width, minWidth);
+      const width = Math.max(
+        0,
+        Math.min(Math.max(r.width, minWidth), maxWidth, viewportWidth - 16),
+      );
       const left = Math.min(Math.max(r.left, 8), Math.max(8, viewportWidth - width - 8));
 
       const spaceBelow = viewportTop + viewportHeight - r.bottom;
@@ -90,7 +94,7 @@ export function useFloatingPosition(
       window.visualViewport?.removeEventListener("resize", compute);
       window.visualViewport?.removeEventListener("scroll", compute);
     };
-  }, [open, anchorRef, minWidth]);
+  }, [open, anchorRef, minWidth, minSpace, maxWidth]);
 
   return rect;
 }

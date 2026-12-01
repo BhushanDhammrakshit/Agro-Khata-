@@ -19,7 +19,11 @@ import {
   CreateRentalExpenseDto,
   CreateRentalTripDto,
   CreateVehicleDocumentDto,
+  UpdateDriverPayoutDto,
+  UpdateMaintenanceDto,
   UpdateMaintenanceStatusDto,
+  UpdateRentalExpenseDto,
+  UpdateRentalTripDto,
   UpdateRenterDto,
   UpdateTripStatusDto,
 } from './rental.dto';
@@ -72,6 +76,18 @@ export class RentalController {
     return this.rentalService.updateTripStatus(id, dto);
   }
 
+  @Patch('trips/:id')
+  @Roles(...WRITE_ROLES)
+  updateTrip(@Param('id') id: string, @Body() dto: UpdateRentalTripDto) {
+    return this.rentalService.updateTrip(id, dto);
+  }
+
+  @Delete('trips/:id')
+  @Roles(...WRITE_ROLES)
+  deleteTrip(@Param('id') id: string) {
+    return this.rentalService.deleteTrip(id);
+  }
+
   @Get('maintenance')
   listMaintenance() {
     return this.rentalService.listMaintenance();
@@ -92,6 +108,21 @@ export class RentalController {
     return this.rentalService.updateMaintenanceStatus(id, dto);
   }
 
+  @Patch('maintenance/:id')
+  @Roles(...WRITE_ROLES)
+  updateMaintenance(
+    @Param('id') id: string,
+    @Body() dto: UpdateMaintenanceDto,
+  ) {
+    return this.rentalService.updateMaintenance(id, dto);
+  }
+
+  @Delete('maintenance/:id')
+  @Roles(...WRITE_ROLES)
+  deleteMaintenance(@Param('id') id: string) {
+    return this.rentalService.deleteMaintenance(id);
+  }
+
   @Get('rental-expenses')
   listRentalExpenses() {
     return this.rentalService.listRentalExpenses();
@@ -103,6 +134,21 @@ export class RentalController {
     return this.rentalService.createRentalExpense(dto);
   }
 
+  @Patch('rental-expenses/:id')
+  @Roles(...WRITE_ROLES)
+  updateRentalExpense(
+    @Param('id') id: string,
+    @Body() dto: UpdateRentalExpenseDto,
+  ) {
+    return this.rentalService.updateRentalExpense(id, dto);
+  }
+
+  @Delete('rental-expenses/:id')
+  @Roles(...WRITE_ROLES)
+  deleteRentalExpense(@Param('id') id: string) {
+    return this.rentalService.deleteRentalExpense(id);
+  }
+
   @Get('driver-payouts')
   listDriverPayouts() {
     return this.rentalService.listDriverPayouts();
@@ -112,6 +158,21 @@ export class RentalController {
   @Roles(...WRITE_ROLES)
   createDriverPayout(@Body() dto: CreateDriverPayoutDto) {
     return this.rentalService.createDriverPayout(dto);
+  }
+
+  @Patch('driver-payouts/:id')
+  @Roles(...WRITE_ROLES)
+  updateDriverPayout(
+    @Param('id') id: string,
+    @Body() dto: UpdateDriverPayoutDto,
+  ) {
+    return this.rentalService.updateDriverPayout(id, dto);
+  }
+
+  @Delete('driver-payouts/:id')
+  @Roles(...WRITE_ROLES)
+  deleteDriverPayout(@Param('id') id: string) {
+    return this.rentalService.deleteDriverPayout(id);
   }
 
   @Get('vehicles/:vehicleId/documents')

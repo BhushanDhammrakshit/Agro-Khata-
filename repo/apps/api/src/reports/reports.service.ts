@@ -46,6 +46,63 @@ export class ReportsService {
     };
   }
 
+  async getRentalDashboardKpis() {
+    const mgr = this.tenantContext.getManager();
+    const tid = this.tenantContext.getTenantIdOrThrow();
+
+    const [trips, operatingCosts, vehicles] = await Promise.all([
+      mgr.query(
+        `SELECT
+           COALESCE(SUM(final_amount) FILTER (
+             WHERE starts_at >= date_trunc('month', CURRENT_DATE)
+               AND starts_at < date_trunc('month', CURRENT_DATE) + interval '1 month'
+               AND status != 'cancelled'
+           ), 0) AS revenue_this_month,
+           COUNT(*) FILTER (
+             WHERE starts_at >= date_trunc('month', CURRENT_DATE)
+               AND starts_at < date_trunc('month', CURRENT_DATE) + interval '1 month'
+               AND status != 'cancelled'
+           )::int AS trips_this_month,
+           COUNT(*) FILTER (WHERE status = 'ongoing')::int AS active_trips,
+           COALESCE(SUM(balance_due) FILTER (WHERE status != 'cancelled'), 0) AS renter_outstanding
+         FROM rental_trips
+         WHERE tenant_id=$1`,
+        [tid],
+      ),
+      mgr.query(
+        `SELECT
+           (SELECT COALESCE(SUM(amount), 0) FROM rental_expenses
+            WHERE tenant_id=$1
+              AND expense_date >= date_trunc('month', CURRENT_DATE)
+              AND expense_date < date_trunc('month', CURRENT_DATE) + interval '1 month')
+           + (SELECT COALESCE(SUM(cost), 0) FROM rental_maintenance
+              WHERE tenant_id=$1
+                AND maintenance_date >= date_trunc('month', CURRENT_DATE)
+                AND maintenance_date < date_trunc('month', CURRENT_DATE) + interval '1 month')
+           + (SELECT COALESCE(SUM(net_paid), 0) FROM driver_payouts
+              WHERE tenant_id=$1
+                AND payment_date >= date_trunc('month', CURRENT_DATE)
+                AND payment_date < date_trunc('month', CURRENT_DATE) + interval '1 month')
+           AS total`,
+        [tid],
+      ),
+      mgr.query(
+        `SELECT COUNT(*)::int AS count FROM vehicles
+         WHERE tenant_id=$1 AND is_active=true AND rental_status='available'`,
+        [tid],
+      ),
+    ]);
+
+    return {
+      revenueThisMonth: trips[0].revenue_this_month,
+      tripsThisMonth: trips[0].trips_this_month,
+      activeTrips: trips[0].active_trips,
+      renterOutstanding: trips[0].renter_outstanding,
+      operatingCostsThisMonth: operatingCosts[0].total,
+      availableVehicles: vehicles[0].count,
+    };
+  }
+
   async getSalesReport(from?: string, to?: string, partyId?: string) {
     const mgr = this.tenantContext.getManager();
     const tid = this.tenantContext.getTenantIdOrThrow();

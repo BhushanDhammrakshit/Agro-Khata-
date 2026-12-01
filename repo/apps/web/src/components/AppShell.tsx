@@ -72,6 +72,10 @@ const REPORT_ITEMS = [
   { href: "/reports/transactions", label: "Transactions"},
 ];
 
+const RENTAL_REPORT_ITEMS = [
+  { href: "/reports/rental", label: "Rental Reports" },
+];
+
 const SETTINGS_ITEMS = [
   { href: "/settings/company",   label: "Company"   },
   { href: "/settings/team",      label: "Team"      },
@@ -275,7 +279,7 @@ function Sidebar({
             <svg className={`ml-auto h-3.5 w-3.5 transition-transform ${reportsOpen ? "rotate-180" : ""}`} viewBox="0 0 20 20" fill="currentColor">{Icon.ChevronD}</svg>
           )}
         </button>
-        {reportsOpen && REPORT_ITEMS.map((item) => (
+        {reportsOpen && (rentalActive ? RENTAL_REPORT_ITEMS : REPORT_ITEMS).map((item) => (
           <Link key={item.href} href={item.href} title={item.label}
             className={`flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors
               ${pathname?.startsWith(item.href) ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400" : "text-slate-600 hover:bg-slate-100"}`}>

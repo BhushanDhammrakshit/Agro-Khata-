@@ -15,7 +15,11 @@ import {
   CreateRenterDto,
   CreateRentalTripDto,
   CreateVehicleDocumentDto,
+  UpdateDriverPayoutDto,
+  UpdateMaintenanceDto,
   UpdateRenterDto,
+  UpdateRentalExpenseDto,
+  UpdateRentalTripDto,
   UpdateMaintenanceStatusDto,
   UpdateTripStatusDto,
 } from './rental.dto';
@@ -243,14 +247,15 @@ export class RentalService {
     const tripNo = `${sequenceRow.rental_invoice_prefix ?? 'TRIP-'}${String(sequenceRow.current_sequence).padStart(5, '0')}`;
     const advance = dto.advanceReceived ?? '0';
     const deposit = dto.securityDeposit ?? '0';
+    const finalAmount = dto.finalAmount ?? '0';
     const [trip] = await this.manager.query(
       `INSERT INTO rental_trips
         (tenant_id, trip_no, renter_id, vehicle_id, driver_id, self_drive, pickup_location,
          destination, starts_at, expected_end_at, pricing_type, rate, included_km,
          extra_km_rate, extra_hour_rate, discount, security_deposit, advance_received,
-         total_received, balance_due, payment_mode, starting_fuel_level,
+         final_amount, total_received, balance_due, payment_mode, starting_fuel_level,
           start_condition_notes, notes, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18,0,$19,$20,$21,$22,$23)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$24::numeric,$18,GREATEST($24::numeric-$18::numeric,0),$19,$20,$21,$22,$23)
        RETURNING *`,
       [
         this.tenantId,
@@ -263,8 +268,8 @@ export class RentalService {
         dto.destination,
         start,
         end,
-        dto.pricingType,
-        dto.rate,
+        'fixed_package',
+        '0',
         dto.includedKm ?? null,
         dto.extraKmRate ?? null,
         dto.extraHourRate ?? null,
@@ -276,6 +281,7 @@ export class RentalService {
         dto.startConditionNotes ?? null,
         dto.notes ?? null,
         this.tenantContext.getUserId() ?? null,
+        finalAmount,
       ],
     );
     await this.auditLog.record({
@@ -287,6 +293,190 @@ export class RentalService {
     return renter.do_not_rent
       ? { ...trip, warning: 'This renter is marked do not rent.' }
       : trip;
+  }
+
+  async updateTrip(id: string, dto: UpdateRentalTripDto): Promise<DbRow> {
+    await this.ensureRentalBusiness();
+    const [before] = await this.manager.query(
+      'SELECT * FROM rental_trips WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+      [this.tenantId, id],
+    );
+    if (!before) throw new NotFoundException('Trip not found.');
+    if (before.status === 'cancelled') {
+      throw new ConflictException('A cancelled trip cannot be edited.');
+    }
+
+    const renterId = dto.renterId ?? before.renter_id;
+    const vehicleId = dto.vehicleId ?? before.vehicle_id;
+    const selfDrive = dto.selfDrive ?? before.self_drive;
+    const driverId = selfDrive ? null : (dto.driverId ?? before.driver_id);
+    const startsAt = new Date(dto.startsAt ?? before.starts_at);
+    const expectedEndAt = new Date(dto.expectedEndAt ?? before.expected_end_at);
+    if (
+      !Number.isFinite(startsAt.getTime()) ||
+      !Number.isFinite(expectedEndAt.getTime()) ||
+      expectedEndAt <= startsAt
+    ) {
+      throw new BadRequestException(
+        'Expected end must be after the trip start.',
+      );
+    }
+    if (!selfDrive && !driverId) {
+      throw new BadRequestException('Assign a driver or select self-drive.');
+    }
+    if (selfDrive && dto.driverId) {
+      throw new BadRequestException(
+        'Choose self-drive or an assigned driver, not both.',
+      );
+    }
+
+    const lockIds = [...new Set([vehicleId, ...(driverId ? [driverId] : [])])].sort();
+    for (const lockId of lockIds) {
+      await this.manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [lockId],
+      );
+    }
+
+    await this.findRenter(renterId);
+    await this.assertOwned('vehicles', vehicleId, 'Vehicle');
+    if (driverId) await this.assertOwned('drivers', driverId, 'Driver');
+    const [vehicleState] = await this.manager.query(
+      'SELECT rental_status FROM vehicles WHERE tenant_id=$1 AND id=$2',
+      [this.tenantId, vehicleId],
+    );
+    if (
+      vehicleState.rental_status === 'maintenance' ||
+      vehicleState.rental_status === 'inactive' ||
+      (vehicleState.rental_status === 'on_trip' &&
+        !(before.status === 'ongoing' && vehicleId === before.vehicle_id))
+    ) {
+      throw new ConflictException(
+        `Vehicle is currently ${vehicleState.rental_status}.`,
+      );
+    }
+
+    const overlap = await this.manager.query(
+      `SELECT id FROM rental_trips WHERE tenant_id=$1 AND id<>$2
+       AND status IN ('booked','ongoing')
+       AND (vehicle_id=$3 OR ($4::uuid IS NOT NULL AND driver_id=$4))
+       AND starts_at < $6 AND expected_end_at > $5 LIMIT 1`,
+      [this.tenantId, id, vehicleId, driverId, startsAt, expectedEndAt],
+    );
+    if (overlap.length) {
+      throw new ConflictException(
+        'The vehicle or driver is already booked during this time.',
+      );
+    }
+
+    const advance = dto.advanceReceived ?? before.advance_received;
+    const finalAmount = dto.finalAmount ?? before.final_amount;
+    const [after] = await this.manager.query(
+      `UPDATE rental_trips SET renter_id=$3, vehicle_id=$4, driver_id=$5,
+        self_drive=$6, pickup_location=$7, destination=$8, starts_at=$9,
+        expected_end_at=$10, pricing_type=$11, rate=$12, included_km=$13,
+        extra_km_rate=$14, extra_hour_rate=$15, discount=$16,
+        security_deposit=$17, advance_received=$18,
+        total_received=total_received-advance_received+$18,
+        payment_mode=$19, starting_fuel_level=$20, start_condition_notes=$21,
+        notes=$22, final_amount=$23::numeric,
+        balance_due=GREATEST($23::numeric-(total_received-advance_received+$18::numeric),0),
+        net_profit=GREATEST($23::numeric-$24::numeric,0),
+        updated_at=now()
+       WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+      [
+        this.tenantId,
+        id,
+        renterId,
+        vehicleId,
+        driverId,
+        selfDrive,
+        dto.pickupLocation === undefined
+          ? before.pickup_location
+          : dto.pickupLocation || null,
+        dto.destination === undefined
+          ? before.destination
+          : dto.destination || null,
+        startsAt,
+        expectedEndAt,
+        before.pricing_type,
+        before.rate,
+        dto.includedKm ?? before.included_km,
+        dto.extraKmRate ?? before.extra_km_rate,
+        dto.extraHourRate ?? before.extra_hour_rate,
+        dto.discount ?? before.discount,
+        dto.securityDeposit ?? before.security_deposit,
+        advance,
+        dto.paymentMode ?? before.payment_mode,
+        dto.startingFuelLevel ?? before.starting_fuel_level,
+        dto.startConditionNotes === undefined
+          ? before.start_condition_notes
+          : dto.startConditionNotes || null,
+        dto.notes === undefined ? before.notes : dto.notes || null,
+        finalAmount,
+        before.total_expenses,
+      ],
+    );
+
+    if (before.status === 'ongoing' && vehicleId !== before.vehicle_id) {
+      await this.manager.query(
+        `UPDATE vehicles SET rental_status=CASE
+          WHEN EXISTS (SELECT 1 FROM rental_maintenance m
+            WHERE m.tenant_id=$1 AND m.vehicle_id=$2 AND m.status='in_progress')
+          THEN 'maintenance' ELSE 'available' END
+         WHERE tenant_id=$1 AND id=$2 AND rental_status='on_trip'`,
+        [this.tenantId, before.vehicle_id],
+      );
+      await this.manager.query(
+        "UPDATE vehicles SET rental_status='on_trip' WHERE tenant_id=$1 AND id=$2",
+        [this.tenantId, vehicleId],
+      );
+    }
+
+    await this.auditLog.record({
+      action: 'rental_trip.updated',
+      entityType: 'rental_trip',
+      entityId: id,
+      before,
+      after,
+    });
+    return after;
+  }
+
+  async deleteTrip(id: string): Promise<{ id: string }> {
+    await this.ensureRentalBusiness();
+    const [before] = await this.manager.query(
+      'SELECT * FROM rental_trips WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+      [this.tenantId, id],
+    );
+    if (!before) throw new NotFoundException('Trip not found.');
+    if (before.status !== 'completed') {
+      throw new ConflictException('Only completed trips can be deleted.');
+    }
+
+    const [links] = await this.manager.query(
+      `SELECT
+         EXISTS (SELECT 1 FROM rental_expenses WHERE tenant_id=$1 AND trip_id=$2) AS has_expenses,
+         EXISTS (SELECT 1 FROM driver_payout_trips WHERE tenant_id=$1 AND trip_id=$2) AS has_payouts`,
+      [this.tenantId, id],
+    );
+    if (links.has_expenses || links.has_payouts) {
+      throw new ConflictException(
+        'This trip has linked expenses or driver payouts. Remove those links before deleting it.',
+      );
+    }
+
+    await this.manager.query(
+      'DELETE FROM rental_trips WHERE tenant_id=$1 AND id=$2',
+      [this.tenantId, id],
+    );
+    await this.auditLog.record({
+      action: 'rental_trip.deleted',
+      entityType: 'rental_trip',
+      entityId: id,
+      before,
+    });
+    return { id };
   }
 
   async updateTripStatus(id: string, dto: UpdateTripStatusDto): Promise<DbRow> {
@@ -320,46 +510,18 @@ export class RentalService {
           'Actual end date must be after the trip start.',
         );
       }
-      if (
-        before.pricing_type === 'per_km' &&
-        (kmDriven === null || Number(kmDriven) < 0)
-      ) {
-        throw new BadRequestException(
-          'Kilometers driven are required for per-kilometer trips.',
-        );
-      }
     }
 
     const [after] = await this.manager.query(
       `UPDATE rental_trips SET status=$3, actual_end_at=$4, km_driven=$5,
         ending_fuel_level=$6, end_condition_notes=$7, extra_charges=$8,
         damage_charges=$9, deposit_refunded=$10,
-        final_amount=CASE WHEN $3='completed' THEN
-          GREATEST(0,
-            CASE pricing_type
-              WHEN 'per_day' THEN CEIL(EXTRACT(EPOCH FROM (COALESCE($4, expected_end_at)-starts_at))/86400) * rate
-              WHEN 'per_hour' THEN CEIL(EXTRACT(EPOCH FROM (COALESCE($4, expected_end_at)-starts_at))/3600) * rate
-              WHEN 'per_km' THEN $11 * rate
-              ELSE rate
-            END + $8 + $9 - discount)
-          ELSE final_amount END,
+        final_amount=CASE WHEN $3='completed' THEN GREATEST(final_amount,0) ELSE final_amount END,
         balance_due=CASE WHEN $3='completed' THEN
-          GREATEST(0,
-            CASE pricing_type
-              WHEN 'per_day' THEN CEIL(EXTRACT(EPOCH FROM (COALESCE($4, expected_end_at)-starts_at))/86400) * rate
-              WHEN 'per_hour' THEN CEIL(EXTRACT(EPOCH FROM (COALESCE($4, expected_end_at)-starts_at))/3600) * rate
-              WHEN 'per_km' THEN $11 * rate
-              ELSE rate
-            END + $8 + $9 - discount) - total_received
+          GREATEST(final_amount-total_received,0)
           ELSE balance_due END,
         net_profit=CASE WHEN $3='completed' THEN
-          GREATEST(0,
-            CASE pricing_type
-              WHEN 'per_day' THEN CEIL(EXTRACT(EPOCH FROM (COALESCE($4, expected_end_at)-starts_at))/86400) * rate
-              WHEN 'per_hour' THEN CEIL(EXTRACT(EPOCH FROM (COALESCE($4, expected_end_at)-starts_at))/3600) * rate
-              WHEN 'per_km' THEN $11 * rate
-              ELSE rate
-            END + $8 + $9 - discount) - total_expenses
+          GREATEST(final_amount-total_expenses,0)
           ELSE net_profit END,
         updated_at=now()
        WHERE tenant_id=$1 AND id=$2 RETURNING *`,
@@ -374,7 +536,6 @@ export class RentalService {
         dto.extraCharges ?? '0',
         dto.damageCharges ?? '0',
         dto.depositRefunded ?? '0',
-        kmDriven,
       ],
     );
     if (dto.status === 'ongoing') {
@@ -465,21 +626,7 @@ export class RentalService {
       'UPDATE rental_maintenance SET status=$3 WHERE tenant_id=$1 AND id=$2 RETURNING *',
       [this.tenantId, id, dto.status],
     );
-    if (dto.status === 'in_progress') {
-      await this.manager.query(
-        'UPDATE vehicles SET rental_status=$3 WHERE tenant_id=$1 AND id=$2',
-        [this.tenantId, before.vehicle_id, 'maintenance'],
-      );
-    } else {
-      await this.manager.query(
-        `UPDATE vehicles SET rental_status=CASE
-          WHEN EXISTS (SELECT 1 FROM rental_trips t
-            WHERE t.tenant_id=$1 AND t.vehicle_id=$2 AND t.status='ongoing')
-          THEN 'on_trip' ELSE 'available' END
-         WHERE tenant_id=$1 AND id=$2 AND rental_status='maintenance'`,
-        [this.tenantId, before.vehicle_id],
-      );
-    }
+    await this.reconcileVehicleRentalStatus(before.vehicle_id);
     await this.auditLog.record({
       action: 'rental_maintenance.status_changed',
       entityType: 'rental_maintenance',
@@ -488,6 +635,84 @@ export class RentalService {
       after,
     });
     return after;
+  }
+
+  async updateMaintenance(
+    id: string,
+    dto: UpdateMaintenanceDto,
+  ): Promise<DbRow> {
+    await this.ensureRentalBusiness();
+    const [before] = await this.manager.query(
+      'SELECT * FROM rental_maintenance WHERE tenant_id=$1 AND id=$2',
+      [this.tenantId, id],
+    );
+    if (!before) throw new NotFoundException('Maintenance record not found.');
+    await this.assertOwned('vehicles', dto.vehicleId, 'Vehicle');
+    const [after] = await this.manager.query(
+      `UPDATE rental_maintenance SET vehicle_id=$3, maintenance_type=$4,
+        maintenance_date=$5, cost=$6, description=$7, next_service_date=$8,
+        status=$9 WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+      [
+        this.tenantId,
+        id,
+        dto.vehicleId,
+        dto.maintenanceType,
+        dto.maintenanceDate,
+        dto.cost,
+        dto.description ?? null,
+        dto.nextServiceDate ?? null,
+        dto.status ?? 'completed',
+      ],
+    );
+    await this.reconcileVehicleRentalStatus(before.vehicle_id);
+    if (dto.vehicleId !== before.vehicle_id) {
+      await this.reconcileVehicleRentalStatus(dto.vehicleId);
+    }
+    await this.auditLog.record({
+      action: 'rental_maintenance.updated',
+      entityType: 'rental_maintenance',
+      entityId: id,
+      before,
+      after,
+    });
+    return after;
+  }
+
+  async deleteMaintenance(id: string): Promise<{ id: string }> {
+    await this.ensureRentalBusiness();
+    const [before] = await this.manager.query(
+      'SELECT * FROM rental_maintenance WHERE tenant_id=$1 AND id=$2',
+      [this.tenantId, id],
+    );
+    if (!before) throw new NotFoundException('Maintenance record not found.');
+    await this.manager.query(
+      'DELETE FROM rental_maintenance WHERE tenant_id=$1 AND id=$2',
+      [this.tenantId, id],
+    );
+    await this.reconcileVehicleRentalStatus(before.vehicle_id);
+    await this.auditLog.record({
+      action: 'rental_maintenance.deleted',
+      entityType: 'rental_maintenance',
+      entityId: id,
+      before,
+    });
+    return { id };
+  }
+
+  private async reconcileVehicleRentalStatus(vehicleId: string): Promise<void> {
+    await this.manager.query(
+      `UPDATE vehicles SET rental_status=CASE
+        WHEN rental_status='inactive' THEN 'inactive'
+        WHEN EXISTS (SELECT 1 FROM rental_maintenance m
+          WHERE m.tenant_id=$1 AND m.vehicle_id=$2 AND m.status='in_progress')
+        THEN 'maintenance'
+        WHEN EXISTS (SELECT 1 FROM rental_trips t
+          WHERE t.tenant_id=$1 AND t.vehicle_id=$2 AND t.status='ongoing')
+        THEN 'on_trip'
+        ELSE 'available' END
+       WHERE tenant_id=$1 AND id=$2`,
+      [this.tenantId, vehicleId],
+    );
   }
 
   async listRentalExpenses(): Promise<DbRow[]> {
@@ -574,6 +799,115 @@ export class RentalService {
     return expense;
   }
 
+  async updateRentalExpense(
+    id: string,
+    dto: UpdateRentalExpenseDto,
+  ): Promise<DbRow> {
+    await this.ensureRentalBusiness();
+    const [before] = await this.manager.query(
+      'SELECT * FROM rental_expenses WHERE tenant_id=$1 AND id=$2',
+      [this.tenantId, id],
+    );
+    if (!before) throw new NotFoundException('Rental expense not found.');
+    const amount = Number(dto.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException(
+        'Expense amount must be greater than zero.',
+      );
+    }
+
+    let vehicleId = dto.vehicleId ?? null;
+    let driverId: string | null = null;
+    if (dto.expenseType === 'trip') {
+      if (!dto.tripId) {
+        throw new BadRequestException('Select a trip for this expense.');
+      }
+      const [trip] = await this.manager.query(
+        'SELECT id, vehicle_id, driver_id FROM rental_trips WHERE tenant_id=$1 AND id=$2',
+        [this.tenantId, dto.tripId],
+      );
+      if (!trip) {
+        throw new NotFoundException('Trip not found in this business.');
+      }
+      vehicleId = trip.vehicle_id;
+      driverId = trip.driver_id;
+    } else if (vehicleId) {
+      await this.assertOwned('vehicles', vehicleId, 'Vehicle');
+    }
+
+    const [after] = await this.manager.query(
+      `UPDATE rental_expenses SET expense_type=$3, trip_id=$4, vehicle_id=$5,
+        driver_id=$6, expense_date=$7, category=$8, amount=$9, paid_by=$10,
+        payment_mode=$11, notes=$12
+       WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+      [
+        this.tenantId,
+        id,
+        dto.expenseType,
+        dto.expenseType === 'trip' ? dto.tripId : null,
+        vehicleId,
+        driverId,
+        dto.expenseDate,
+        dto.category,
+        dto.amount,
+        dto.paidBy,
+        dto.paymentMode,
+        dto.notes ?? null,
+      ],
+    );
+    const affectedTripIds = new Set(
+      [before.trip_id, after.trip_id].filter(Boolean),
+    );
+    for (const tripId of affectedTripIds) {
+      await this.recalculateTripExpenses(tripId);
+    }
+    await this.auditLog.record({
+      action: 'rental_expense.updated',
+      entityType: 'rental_expense',
+      entityId: id,
+      before,
+      after,
+    });
+    return after;
+  }
+
+  async deleteRentalExpense(id: string): Promise<{ id: string }> {
+    await this.ensureRentalBusiness();
+    const [before] = await this.manager.query(
+      'SELECT * FROM rental_expenses WHERE tenant_id=$1 AND id=$2',
+      [this.tenantId, id],
+    );
+    if (!before) throw new NotFoundException('Rental expense not found.');
+    await this.manager.query(
+      'DELETE FROM rental_expenses WHERE tenant_id=$1 AND id=$2',
+      [this.tenantId, id],
+    );
+    if (before.trip_id) await this.recalculateTripExpenses(before.trip_id);
+    await this.auditLog.record({
+      action: 'rental_expense.deleted',
+      entityType: 'rental_expense',
+      entityId: id,
+      before,
+    });
+    return { id };
+  }
+
+  private async recalculateTripExpenses(tripId: string): Promise<void> {
+    await this.manager.query(
+      `UPDATE rental_trips SET
+        total_expenses=(SELECT COALESCE(SUM(amount),0) FROM rental_expenses
+          WHERE tenant_id=$1 AND trip_id=$2),
+        net_profit=CASE WHEN status='completed'
+          THEN GREATEST(COALESCE(final_amount,0)-
+            (SELECT COALESCE(SUM(amount),0) FROM rental_expenses
+              WHERE tenant_id=$1 AND trip_id=$2),0)
+          ELSE net_profit END,
+        updated_at=now()
+       WHERE tenant_id=$1 AND id=$2`,
+      [this.tenantId, tripId],
+    );
+  }
+
   async listDriverPayouts(): Promise<DbRow[]> {
     await this.ensureRentalBusiness();
     return this.manager.query(
@@ -583,7 +917,12 @@ export class RentalService {
           FROM driver_payout_trips pt
           JOIN rental_trips t ON t.id=pt.trip_id AND t.tenant_id=pt.tenant_id
           WHERE pt.tenant_id=p.tenant_id AND pt.driver_payout_id=p.id
-        ), ARRAY[]::text[]) AS trip_numbers
+        ), ARRAY[]::text[]) AS trip_numbers,
+        COALESCE((
+          SELECT array_agg(pt.trip_id ORDER BY pt.trip_id)
+          FROM driver_payout_trips pt
+          WHERE pt.tenant_id=p.tenant_id AND pt.driver_payout_id=p.id
+        ), ARRAY[]::uuid[]) AS trip_ids
        FROM driver_payouts p
        JOIN drivers d ON d.id=p.driver_id AND d.tenant_id=p.tenant_id
        WHERE p.tenant_id=$1 ORDER BY p.payment_date DESC`,
@@ -594,22 +933,7 @@ export class RentalService {
   async createDriverPayout(dto: CreateDriverPayoutDto): Promise<DbRow> {
     await this.ensureRentalBusiness();
     await this.assertOwned('drivers', dto.driverId, 'Driver');
-    const tripIds = [...new Set(dto.tripIds)];
-    if (tripIds.length !== dto.tripIds.length) {
-      throw new BadRequestException('Select each trip only once.');
-    }
-    const matchingTrips = tripIds.length
-      ? await this.manager.query(
-          `SELECT id FROM rental_trips
-           WHERE tenant_id=$1 AND driver_id=$2 AND id=ANY($3::uuid[])`,
-          [this.tenantId, dto.driverId, tripIds],
-        )
-      : [];
-    if (matchingTrips.length !== tripIds.length) {
-      throw new BadRequestException(
-        'Every selected trip must belong to this driver and business.',
-      );
-    }
+    const tripIds = await this.validatePayoutTrips(dto.driverId, dto.tripIds);
     const [payout] = await this.manager.query(
       `INSERT INTO driver_payouts
         (tenant_id, driver_id, period_from, period_to, base_pay, trip_allowances,
@@ -644,6 +968,106 @@ export class RentalService {
       after: payout,
     });
     return payout;
+  }
+
+  async updateDriverPayout(
+    id: string,
+    dto: UpdateDriverPayoutDto,
+  ): Promise<DbRow> {
+    await this.ensureRentalBusiness();
+    const [before] = await this.manager.query(
+      'SELECT * FROM driver_payouts WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+      [this.tenantId, id],
+    );
+    if (!before) throw new NotFoundException('Driver payout not found.');
+    await this.assertOwned('drivers', dto.driverId, 'Driver');
+    const tripIds = await this.validatePayoutTrips(dto.driverId, dto.tripIds);
+    const [after] = await this.manager.query(
+      `UPDATE driver_payouts SET driver_id=$3, period_from=$4, period_to=$5,
+        base_pay=$6, trip_allowances=$7, advances_deducted=$8, net_paid=$9,
+        payment_date=$10, payment_mode=$11, notes=$12
+       WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+      [
+        this.tenantId,
+        id,
+        dto.driverId,
+        dto.periodFrom,
+        dto.periodTo,
+        dto.basePay ?? '0',
+        dto.tripAllowances ?? '0',
+        dto.advancesDeducted ?? '0',
+        dto.netPaid,
+        dto.paymentDate,
+        dto.paymentMode,
+        dto.notes ?? null,
+      ],
+    );
+    await this.manager.query(
+      'DELETE FROM driver_payout_trips WHERE tenant_id=$1 AND driver_payout_id=$2',
+      [this.tenantId, id],
+    );
+    if (tripIds.length) {
+      await this.manager.query(
+        `INSERT INTO driver_payout_trips (tenant_id, driver_payout_id, trip_id)
+         SELECT $1, $2, unnest($3::uuid[])`,
+        [this.tenantId, id, tripIds],
+      );
+    }
+    await this.auditLog.record({
+      action: 'driver_payout.updated',
+      entityType: 'driver_payout',
+      entityId: id,
+      before,
+      after,
+    });
+    return after;
+  }
+
+  async deleteDriverPayout(id: string): Promise<{ id: string }> {
+    await this.ensureRentalBusiness();
+    const [before] = await this.manager.query(
+      'SELECT * FROM driver_payouts WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+      [this.tenantId, id],
+    );
+    if (!before) throw new NotFoundException('Driver payout not found.');
+    await this.manager.query(
+      'DELETE FROM driver_payout_trips WHERE tenant_id=$1 AND driver_payout_id=$2',
+      [this.tenantId, id],
+    );
+    await this.manager.query(
+      'DELETE FROM driver_payouts WHERE tenant_id=$1 AND id=$2',
+      [this.tenantId, id],
+    );
+    await this.auditLog.record({
+      action: 'driver_payout.deleted',
+      entityType: 'driver_payout',
+      entityId: id,
+      before,
+    });
+    return { id };
+  }
+
+  private async validatePayoutTrips(
+    driverId: string,
+    requestedTripIds: string[],
+  ): Promise<string[]> {
+    const tripIds = [...new Set(requestedTripIds)];
+    if (tripIds.length !== requestedTripIds.length) {
+      throw new BadRequestException('Select each trip only once.');
+    }
+    const matchingTrips = tripIds.length
+      ? await this.manager.query(
+          `SELECT id FROM rental_trips
+           WHERE tenant_id=$1 AND driver_id=$2 AND id=ANY($3::uuid[])`,
+          [this.tenantId, driverId, tripIds],
+        )
+      : [];
+    if (matchingTrips.length !== tripIds.length) {
+      throw new BadRequestException(
+        'Every selected trip must belong to this driver and business.',
+      );
+    }
+    return tripIds;
   }
 
   async listVehicleDocuments(vehicleId: string): Promise<DbRow[]> {

@@ -36,12 +36,33 @@ export class CreateRentalTripDto {
   @IsOptional() @IsString() destination?: string;
   @IsDateString() startsAt: string;
   @IsDateString() expectedEndAt: string;
-  @IsIn(['per_day', 'per_km', 'per_hour', 'fixed_package']) pricingType: string;
-  @IsNumberString() rate: string;
   @IsOptional() @IsNumberString() includedKm?: string;
   @IsOptional() @IsNumberString() extraKmRate?: string;
   @IsOptional() @IsNumberString() extraHourRate?: string;
   @IsOptional() @IsNumberString() discount?: string;
+  @IsOptional() @IsNumberString() finalAmount?: string;
+  @IsOptional() @IsNumberString() securityDeposit?: string;
+  @IsOptional() @IsNumberString() advanceReceived?: string;
+  @IsOptional() @IsString() paymentMode?: string;
+  @IsOptional() @IsString() startingFuelLevel?: string;
+  @IsOptional() @IsString() startConditionNotes?: string;
+  @IsOptional() @IsString() notes?: string;
+}
+
+export class UpdateRentalTripDto {
+  @IsOptional() @IsUUID() renterId?: string;
+  @IsOptional() @IsUUID() vehicleId?: string;
+  @IsOptional() @IsUUID() driverId?: string;
+  @IsOptional() @IsBoolean() selfDrive?: boolean;
+  @IsOptional() @IsString() pickupLocation?: string;
+  @IsOptional() @IsString() destination?: string;
+  @IsOptional() @IsDateString() startsAt?: string;
+  @IsOptional() @IsDateString() expectedEndAt?: string;
+  @IsOptional() @IsNumberString() includedKm?: string;
+  @IsOptional() @IsNumberString() extraKmRate?: string;
+  @IsOptional() @IsNumberString() extraHourRate?: string;
+  @IsOptional() @IsNumberString() discount?: string;
+  @IsOptional() @IsNumberString() finalAmount?: string;
   @IsOptional() @IsNumberString() securityDeposit?: string;
   @IsOptional() @IsNumberString() advanceReceived?: string;
   @IsOptional() @IsString() paymentMode?: string;
@@ -82,6 +103,8 @@ export class UpdateMaintenanceStatusDto {
   @IsIn(['in_progress', 'completed']) status: 'in_progress' | 'completed';
 }
 
+export class UpdateMaintenanceDto extends CreateMaintenanceDto {}
+
 export class CreateDriverPayoutDto {
   @IsUUID() driverId: string;
   @IsDateString() periodFrom: string;
@@ -95,6 +118,8 @@ export class CreateDriverPayoutDto {
   @IsString() paymentMode: string;
   @IsOptional() @IsString() notes?: string;
 }
+
+export class UpdateDriverPayoutDto extends CreateDriverPayoutDto {}
 
 export class CreateRentalExpenseDto {
   @IsIn(['trip', 'general']) expenseType: 'trip' | 'general';
@@ -111,6 +136,8 @@ export class CreateRentalExpenseDto {
   @IsOptional() @IsNumberString() odometer?: string;
   @IsOptional() @IsString() notes?: string;
 }
+
+export class UpdateRentalExpenseDto extends CreateRentalExpenseDto {}
 
 export class CreateVehicleDocumentDto {
   @IsString() @MinLength(2) documentType: string;

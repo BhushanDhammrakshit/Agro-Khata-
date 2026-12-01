@@ -15,6 +15,7 @@ import { DatePicker } from "@/components/ui/DatePicker";
 import { inputClass, tableWrapClass, tdClass, thClass } from "@/components/ui/styles";
 import { formatINR } from "@/lib/currency";
 import { useAppUser } from "@/lib/AppUserContext";
+import { EXPENSE_CATEGORIES } from "@/lib/expense-categories";
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -47,6 +48,10 @@ function VehicleExpensesPanel({ vehicleId }: { vehicleId: string }) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!form.category) {
+      setError("Please select an expense category.");
+      return;
+    }
     setError(null);
     setSaving(true);
     try {
@@ -85,8 +90,17 @@ function VehicleExpensesPanel({ vehicleId }: { vehicleId: string }) {
     <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Add Vehicle Expense</p>
       <form onSubmit={handleSubmit} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <AutocompleteInput required placeholder="Category (e.g. Fuel, Puncture)" value={form.category}
-          suggestions={categories} onChange={(v) => setForm((f) => ({ ...f, category: v }))} />
+        <CustomSelect
+          value={form.category}
+          onChange={(category) => setForm((f) => ({ ...f, category }))}
+          placeholder="Select category"
+          options={[
+            ...EXPENSE_CATEGORIES.map((category) => ({ value: category, label: category })),
+            ...(!EXPENSE_CATEGORIES.includes(form.category as (typeof EXPENSE_CATEGORIES)[number]) && form.category
+              ? [{ value: form.category, label: form.category }]
+              : []),
+          ]}
+        />
         <input placeholder="Description" value={form.description}
           onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} className={inputClass} />
         <input required type="number" step="0.01" placeholder="Amount" value={form.amount}
