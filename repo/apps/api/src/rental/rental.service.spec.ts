@@ -9,6 +9,7 @@ import { BusinessType } from '../entities/tenant.entity';
 import {
   CreateDriverPayoutDto,
   CreateRentalExpenseDto,
+  CreateRentalTripPaymentDto,
   UpdateRentalTripDto,
 } from './rental.dto';
 import { RentalService } from './rental.service';
@@ -355,11 +356,30 @@ describe('RentalService rental operations', () => {
     manager.query.mockImplementation(async (sql: string) => {
       if (sql.includes('SELECT * FROM rental_trips WHERE tenant_id=$1'))
         return [{ id: tripId, status: 'completed' }];
-      if (sql.includes('AS has_expenses')) return [{ has_expenses: true, has_payouts: false }];
+      if (sql.includes('AS has_expenses'))
+        return [{ has_expenses: true, has_payouts: false, has_payments: false }];
       return [];
     });
 
     await expect(service.deleteTrip(tripId)).rejects.toBeInstanceOf(ConflictException);
+    expect(manager.query).not.toHaveBeenCalledWith(
+      'DELETE FROM rental_trips WHERE tenant_id=$1 AND id=$2',
+      [tenantId, tripId],
+    );
+  });
+
+  it('prevents deleting trips with renter payment history', async () => {
+    manager.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT * FROM rental_trips WHERE tenant_id=$1'))
+        return [{ id: tripId, status: 'completed' }];
+      if (sql.includes('AS has_expenses'))
+        return [{ has_expenses: false, has_payouts: false, has_payments: true }];
+      return [];
+    });
+
+    await expect(service.deleteTrip(tripId)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
     expect(manager.query).not.toHaveBeenCalledWith(
       'DELETE FROM rental_trips WHERE tenant_id=$1 AND id=$2',
       [tenantId, tripId],
@@ -395,6 +415,9 @@ describe('RentalService rental operations', () => {
       expect.stringContaining('UPDATE rental_trips'),
       [tenantId, tripId, '125'],
     );
+    expect(manager.query.mock.calls.some(([sql]) =>
+      sql.includes('UPDATE rental_trips') && sql.includes("paid_by='owner'"),
+    )).toBe(true);
     expect(manager.query).toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO rental_expenses'),
       expect.arrayContaining([
@@ -422,6 +445,127 @@ describe('RentalService rental operations', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(manager.query).not.toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO rental_expenses'),
+      expect.anything(),
+    );
+  });
+
+  it('records renter payments and updates the trip payment totals', async () => {
+    const paymentId = '88888888-8888-4888-8888-888888888888';
+    const paymentDto: CreateRentalTripPaymentDto = {
+      amount: '250.00',
+      paymentDate: '2025-02-01',
+      paymentMode: 'upi',
+      referenceNo: 'UPI-123',
+    };
+    const payment = { id: paymentId, trip_id: tripId, amount: '250.00' };
+    manager.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT id FROM rental_trips WHERE tenant_id=$1 AND id=$2'))
+        return [{ id: tripId }];
+      if (sql.includes('INSERT INTO rental_trip_payments')) return [payment];
+      if (sql.includes('UPDATE rental_trips SET')) return [{ id: tripId }];
+      return [];
+    });
+
+    await expect(service.createTripPayment(tripId, paymentDto)).resolves.toEqual(
+      payment,
+    );
+    expect(manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO rental_trip_payments'),
+      expect.arrayContaining([tenantId, tripId, '250.00', '2025-02-01', 'upi']),
+    );
+    expect(manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('UPDATE rental_trips SET'),
+      [tenantId, tripId, '250.00'],
+    );
+  });
+
+  it('rejects payments larger than the remaining trip balance', async () => {
+    manager.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT id FROM rental_trips WHERE tenant_id=$1 AND id=$2'))
+        return [{ id: tripId }];
+      if (sql.includes('INSERT INTO rental_trip_payments'))
+        return [{ id: payoutId, trip_id: tripId, amount: '250.00' }];
+      if (sql.includes('UPDATE rental_trips SET')) return [];
+      return [];
+    });
+
+    await expect(
+      service.createTripPayment(tripId, {
+        amount: '250.00',
+        paymentDate: '2025-02-01',
+        paymentMode: 'upi',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('creates completed trip records as fully paid with payment history', async () => {
+    const renterId = '77777777-7777-4777-8777-777777777777';
+    const vehicleId = '66666666-6666-4666-8666-666666666666';
+    const paymentId = '88888888-8888-4888-8888-888888888888';
+    const trip = {
+      id: tripId,
+      status: 'completed',
+      final_amount: '1000',
+      total_received: '1000',
+      balance_due: '0',
+      net_profit: '1000',
+    };
+    const payment = { id: paymentId, trip_id: tripId, amount: '1000' };
+    manager.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT * FROM renters'))
+        return [{ id: renterId, do_not_rent: false }];
+      if (sql.includes('SELECT rental_status FROM vehicles'))
+        return [{ rental_status: 'available' }];
+      if (sql.includes('SELECT id FROM vehicles'))
+        return [{ id: vehicleId }];
+      if (sql.includes('SELECT id FROM drivers'))
+        return [{ id: driverId }];
+      if (sql.includes("status IN ('booked','ongoing')")) return [];
+      if (sql.includes('SELECT next_rental_invoice_seq'))
+        return [{ current_sequence: 1, rental_invoice_prefix: 'TRIP-' }];
+      if (sql.includes('INSERT INTO rental_trips')) return [trip];
+      if (sql.includes('INSERT INTO rental_trip_payments')) return [payment];
+      return [];
+    });
+
+    await expect(service.createTrip({
+      renterId,
+      vehicleId,
+      driverId,
+      startsAt: '2025-01-15T10:00:00.000Z',
+      expectedEndAt: '2025-01-16T10:00:00.000Z',
+      finalAmount: '1000',
+      paymentDate: '2025-01-16',
+      paymentMode: 'upi',
+    })).resolves.toEqual(trip);
+
+    expect(manager.query).toHaveBeenCalledWith(
+      expect.stringContaining("actual_end_at, status, net_profit"),
+      expect.arrayContaining([tenantId, '1000']),
+    );
+    expect(manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO rental_trip_payments'),
+      [
+        tenantId,
+        tripId,
+        '1000',
+        '2025-01-16',
+        'upi',
+        '55555555-5555-4555-8555-555555555555',
+      ],
+    );
+  });
+
+  it('rejects non-positive renter payments', async () => {
+    await expect(
+      service.createTripPayment(tripId, {
+        amount: '0',
+        paymentDate: '2025-02-01',
+        paymentMode: 'cash',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(manager.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO rental_trip_payments'),
       expect.anything(),
     );
   });

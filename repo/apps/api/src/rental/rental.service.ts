@@ -13,6 +13,7 @@ import {
   CreateRentalExpenseDto,
   CreateMaintenanceDto,
   CreateRenterDto,
+  CreateRentalTripPaymentDto,
   CreateRentalTripDto,
   CreateVehicleDocumentDto,
   UpdateDriverPayoutDto,
@@ -164,6 +165,82 @@ export class RentalService {
     );
   }
 
+  async listTripPayments(tripId: string): Promise<DbRow[]> {
+    await this.ensureRentalBusiness();
+    const [trip] = await this.manager.query(
+      'SELECT id FROM rental_trips WHERE tenant_id=$1 AND id=$2',
+      [this.tenantId, tripId],
+    );
+    if (!trip) throw new NotFoundException('Trip not found.');
+    return this.manager.query(
+      `SELECT * FROM rental_trip_payments
+       WHERE tenant_id=$1 AND trip_id=$2
+       ORDER BY payment_date DESC, created_at DESC`,
+      [this.tenantId, tripId],
+    );
+  }
+
+  async createTripPayment(
+    tripId: string,
+    dto: CreateRentalTripPaymentDto,
+  ): Promise<DbRow> {
+    await this.ensureRentalBusiness();
+    const amount = Number(dto.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException('Payment amount must be greater than zero.');
+    }
+
+    const [trip] = await this.manager.query(
+      'SELECT id FROM rental_trips WHERE tenant_id=$1 AND id=$2',
+      [this.tenantId, tripId],
+    );
+    if (!trip) throw new NotFoundException('Trip not found.');
+
+    const [payment] = await this.manager.query(
+      `INSERT INTO rental_trip_payments
+        (tenant_id, trip_id, amount, payment_date, payment_mode, reference_no, notes, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       RETURNING *`,
+      [
+        this.tenantId,
+        tripId,
+        dto.amount,
+        dto.paymentDate,
+        dto.paymentMode,
+        dto.referenceNo?.trim() || null,
+        dto.notes?.trim() || null,
+        this.tenantContext.getUserId() ?? null,
+      ],
+    );
+    const updated = await this.manager.query(
+      `UPDATE rental_trips SET
+        total_received=COALESCE(total_received,0)+$3::numeric,
+        balance_due=GREATEST(final_amount-(COALESCE(total_received,0)+$3::numeric),0),
+        net_profit=GREATEST(
+          COALESCE(total_received,0)+$3::numeric-COALESCE((
+            SELECT SUM(amount) FROM rental_expenses
+            WHERE tenant_id=$1 AND trip_id=$2 AND paid_by='owner'
+          ),0),0),
+        updated_at=now()
+       WHERE tenant_id=$1 AND id=$2
+         AND GREATEST(final_amount-COALESCE(total_received,0),0) >= $3::numeric
+       RETURNING id`,
+      [this.tenantId, tripId, dto.amount],
+    );
+    if (!updated.length) {
+      throw new BadRequestException(
+        'Payment amount cannot exceed the remaining trip balance.',
+      );
+    }
+    await this.auditLog.record({
+      action: 'rental_trip_payment.created',
+      entityType: 'rental_trip_payment',
+      entityId: payment.id,
+      after: payment,
+    });
+    return payment;
+  }
+
   async createTrip(dto: CreateRentalTripDto): Promise<DbRow> {
     await this.ensureRentalBusiness();
     const start = new Date(dto.startsAt);
@@ -248,14 +325,20 @@ export class RentalService {
     const advance = dto.advanceReceived ?? '0';
     const deposit = dto.securityDeposit ?? '0';
     const finalAmount = dto.finalAmount ?? '0';
+    const finalAmountNumber = Number(finalAmount);
+    if (!Number.isFinite(finalAmountNumber) || finalAmountNumber < 0) {
+      throw new BadRequestException('Final amount must be zero or greater.');
+    }
+    const paymentMode = dto.paymentMode ?? 'other';
+    const paymentDate = dto.paymentDate ?? dto.expectedEndAt.slice(0, 10);
     const [trip] = await this.manager.query(
       `INSERT INTO rental_trips
         (tenant_id, trip_no, renter_id, vehicle_id, driver_id, self_drive, pickup_location,
          destination, starts_at, expected_end_at, pricing_type, rate, included_km,
          extra_km_rate, extra_hour_rate, discount, security_deposit, advance_received,
          final_amount, total_received, balance_due, payment_mode, starting_fuel_level,
-          start_condition_notes, notes, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$24::numeric,$18,GREATEST($24::numeric-$18::numeric,0),$19,$20,$21,$22,$23)
+         start_condition_notes, notes, created_by, actual_end_at, status, net_profit)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$24::numeric,$24::numeric,0,$19,$20,$21,$22,$23,$10,'completed',$24::numeric)
        RETURNING *`,
       [
         this.tenantId,
@@ -276,7 +359,7 @@ export class RentalService {
         dto.discount ?? '0',
         deposit,
         advance,
-        dto.paymentMode ?? null,
+        paymentMode,
         dto.startingFuelLevel ?? null,
         dto.startConditionNotes ?? null,
         dto.notes ?? null,
@@ -284,6 +367,28 @@ export class RentalService {
         finalAmount,
       ],
     );
+    if (finalAmountNumber > 0) {
+      const [payment] = await this.manager.query(
+        `INSERT INTO rental_trip_payments
+          (tenant_id, trip_id, amount, payment_date, payment_mode, created_by)
+         VALUES ($1,$2,$3::numeric,$4,$5,$6)
+         RETURNING *`,
+        [
+          this.tenantId,
+          trip.id,
+          finalAmount,
+          paymentDate,
+          paymentMode,
+          this.tenantContext.getUserId() ?? null,
+        ],
+      );
+      await this.auditLog.record({
+        action: 'rental_trip_payment.created',
+        entityType: 'rental_trip_payment',
+        entityId: payment.id,
+        after: payment,
+      });
+    }
     await this.auditLog.record({
       action: 'rental_trip.created',
       entityType: 'rental_trip',
@@ -381,7 +486,10 @@ export class RentalService {
         payment_mode=$19, starting_fuel_level=$20, start_condition_notes=$21,
         notes=$22, final_amount=$23::numeric,
         balance_due=GREATEST($23::numeric-(total_received-advance_received+$18::numeric),0),
-        net_profit=GREATEST($23::numeric-$24::numeric,0),
+        net_profit=GREATEST(total_received-advance_received+$18::numeric-COALESCE((
+          SELECT SUM(amount) FROM rental_expenses
+          WHERE tenant_id=$1 AND trip_id=$2 AND paid_by='owner'
+        ),0),0),
         updated_at=now()
        WHERE tenant_id=$1 AND id=$2 RETURNING *`,
       [
@@ -414,7 +522,6 @@ export class RentalService {
           : dto.startConditionNotes || null,
         dto.notes === undefined ? before.notes : dto.notes || null,
         finalAmount,
-        before.total_expenses,
       ],
     );
 
@@ -457,12 +564,13 @@ export class RentalService {
     const [links] = await this.manager.query(
       `SELECT
          EXISTS (SELECT 1 FROM rental_expenses WHERE tenant_id=$1 AND trip_id=$2) AS has_expenses,
-         EXISTS (SELECT 1 FROM driver_payout_trips WHERE tenant_id=$1 AND trip_id=$2) AS has_payouts`,
+         EXISTS (SELECT 1 FROM driver_payout_trips WHERE tenant_id=$1 AND trip_id=$2) AS has_payouts,
+         EXISTS (SELECT 1 FROM rental_trip_payments WHERE tenant_id=$1 AND trip_id=$2) AS has_payments`,
       [this.tenantId, id],
     );
-    if (links.has_expenses || links.has_payouts) {
+    if (links.has_expenses || links.has_payouts || links.has_payments) {
       throw new ConflictException(
-        'This trip has linked expenses or driver payouts. Remove those links before deleting it.',
+        'This trip has linked expenses, driver payouts, or renter payments. Remove those links before deleting it.',
       );
     }
 
@@ -521,7 +629,10 @@ export class RentalService {
           GREATEST(final_amount-total_received,0)
           ELSE balance_due END,
         net_profit=CASE WHEN $3='completed' THEN
-          GREATEST(final_amount-total_expenses,0)
+          GREATEST(total_received-COALESCE((
+            SELECT SUM(amount) FROM rental_expenses
+            WHERE tenant_id=$1 AND trip_id=$2 AND paid_by='owner'
+          ),0),0)
           ELSE net_profit END,
         updated_at=now()
        WHERE tenant_id=$1 AND id=$2 RETURNING *`,
@@ -783,7 +894,10 @@ export class RentalService {
         `UPDATE rental_trips
          SET total_expenses=COALESCE(total_expenses,0)+$3,
              net_profit=CASE WHEN status='completed'
-               THEN COALESCE(final_amount,0)-COALESCE(total_expenses,0)-$3
+               THEN GREATEST(COALESCE(total_received,0)-COALESCE((
+                 SELECT SUM(amount) FROM rental_expenses
+                 WHERE tenant_id=$1 AND trip_id=$2 AND paid_by='owner'
+               ),0),0)
                ELSE net_profit END,
              updated_at=now()
          WHERE tenant_id=$1 AND id=$2`,
@@ -898,9 +1012,9 @@ export class RentalService {
         total_expenses=(SELECT COALESCE(SUM(amount),0) FROM rental_expenses
           WHERE tenant_id=$1 AND trip_id=$2),
         net_profit=CASE WHEN status='completed'
-          THEN GREATEST(COALESCE(final_amount,0)-
+          THEN GREATEST(COALESCE(total_received,0)-
             (SELECT COALESCE(SUM(amount),0) FROM rental_expenses
-              WHERE tenant_id=$1 AND trip_id=$2),0)
+              WHERE tenant_id=$1 AND trip_id=$2 AND paid_by='owner'),0)
           ELSE net_profit END,
         updated_at=now()
        WHERE tenant_id=$1 AND id=$2`,

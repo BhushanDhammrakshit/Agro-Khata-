@@ -43,6 +43,7 @@ export class CreateRentalTripDto {
   @IsOptional() @IsNumberString() finalAmount?: string;
   @IsOptional() @IsNumberString() securityDeposit?: string;
   @IsOptional() @IsNumberString() advanceReceived?: string;
+  @IsOptional() @IsDateString() paymentDate?: string;
   @IsOptional() @IsString() paymentMode?: string;
   @IsOptional() @IsString() startingFuelLevel?: string;
   @IsOptional() @IsString() startConditionNotes?: string;
@@ -81,6 +82,15 @@ export class UpdateTripStatusDto {
   @IsOptional() @IsNumberString() depositRefunded?: string;
   @IsOptional() @IsString() endingFuelLevel?: string;
   @IsOptional() @IsString() endConditionNotes?: string;
+}
+
+export class CreateRentalTripPaymentDto {
+  @IsNumberString() amount: string;
+  @IsDateString() paymentDate: string;
+  @IsIn(['cash', 'upi', 'bank_transfer', 'cheque', 'card', 'other'])
+  paymentMode: string;
+  @IsOptional() @IsString() referenceNo?: string;
+  @IsOptional() @IsString() notes?: string;
 }
 
 export class CreateMaintenanceDto {

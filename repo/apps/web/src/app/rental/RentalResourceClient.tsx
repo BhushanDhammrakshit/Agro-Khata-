@@ -20,6 +20,7 @@ import {
   RentalExpense,
   RentalRenter,
   RentalTrip,
+  RentalTripPayment,
   Vehicle,
 } from "@/lib/api";
 import { EXPENSE_CATEGORIES } from "@/lib/expense-categories";
@@ -135,9 +136,10 @@ const configs: Record<Resource, { title: string; fields: Field[] }> = {
       { key: "pickupLocation", label: "Pickup location" },
       { key: "destination", label: "Destination" },
       { key: "startsAt", label: "Start date and time", type: "datetime-local", required: true },
-      { key: "expectedEndAt", label: "Expected end", type: "datetime-local", required: true },
+      { key: "expectedEndAt", label: "Trip end", type: "datetime-local", required: true },
       { key: "finalAmount", label: "Final amount (₹)", type: "number", required: true },
-      { key: "advanceReceived", label: "Advance received (₹)", type: "number" },
+      { key: "paymentDate", label: "Payment date", type: "date", required: true },
+      { key: "paymentMode", label: "Payment mode", options: [["cash", "Cash"], ["upi", "UPI"], ["bank_transfer", "Bank transfer"], ["cheque", "Cheque"], ["card", "Card"], ["other", "Other"]] },
       { key: "securityDeposit", label: "Security deposit (₹)", type: "number" },
       { key: "notes", label: "Trip notes" },
     ],
@@ -187,7 +189,7 @@ const configs: Record<Resource, { title: string; fields: Field[] }> = {
 
 const initialForm: Record<Resource, Record<string, string>> = {
   renters: { name: "", phone: "", alternatePhone: "", address: "", renterType: "individual", notes: "" },
-  trips: { renterId: "", vehicleId: "", driverId: "", selfDrive: "", pickupLocation: "", destination: "", startsAt: "", expectedEndAt: "", finalAmount: "0", advanceReceived: "0", securityDeposit: "0", notes: "" },
+  trips: { renterId: "", vehicleId: "", driverId: "", selfDrive: "", pickupLocation: "", destination: "", startsAt: "", expectedEndAt: "", finalAmount: "0", paymentDate: todayIso(), paymentMode: "other", securityDeposit: "0", notes: "" },
   maintenance: { vehicleId: "", maintenanceType: "service", maintenanceDate: "", cost: "", description: "", nextServiceDate: "", status: "completed" },
   "driver-payouts": { driverId: "", tripIds: "", periodFrom: "", periodTo: "", basePay: "0", tripAllowances: "0", advancesDeducted: "0", netPaid: "", paymentDate: "", paymentMode: "cash" },
   expenses: { expenseType: "general", tripId: "", vehicleId: "", expenseDate: "", category: "", amount: "", paidBy: "owner", paymentMode: "cash", notes: "" },
@@ -203,10 +205,15 @@ const initialNewTripForm = {
   startsAt: "",
   expectedEndAt: "",
   finalAmount: "0",
-  advanceReceived: "0",
+  paymentDate: todayIso(),
+  paymentMode: "other",
   securityDeposit: "0",
   notes: "",
 };
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
 
 function formatAmount(value?: string) {
   return `₹${Number(value ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -245,6 +252,18 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
   const [createTripSaving, setCreateTripSaving] = useState(false);
   const [createTripError, setCreateTripError] = useState<string | null>(null);
   const [newTripForm, setNewTripForm] = useState(initialNewTripForm);
+  const [paymentTrip, setPaymentTrip] = useState<RentalTrip | null>(null);
+  const [tripPayments, setTripPayments] = useState<RentalTripPayment[]>([]);
+  const [paymentLoading, setPaymentLoading] = useState(false);
+  const [paymentSaving, setPaymentSaving] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paymentForm, setPaymentForm] = useState({
+    amount: "",
+    paymentDate: todayIso(),
+    paymentMode: "cash" as RentalTripPayment["payment_mode"],
+    referenceNo: "",
+    notes: "",
+  });
   const [quickForm, setQuickForm] = useState({
     name: "",
     phone: "",
@@ -305,6 +324,57 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
 
   function set(key: string, value: string) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  async function openTripPayments(trip: RentalTrip) {
+    setPaymentTrip(trip);
+    setTripPayments([]);
+    setPaymentError(null);
+    setPaymentForm({
+      amount: "",
+      paymentDate: todayIso(),
+      paymentMode: "cash",
+      referenceNo: "",
+      notes: "",
+    });
+    setPaymentLoading(true);
+    try {
+      setTripPayments(await api.listRentalTripPayments(trip.id));
+    } catch (e) {
+      setPaymentError(e instanceof ApiError ? e.message : "Failed to load trip payments.");
+    } finally {
+      setPaymentLoading(false);
+    }
+  }
+
+  async function submitTripPayment(event: FormEvent) {
+    event.preventDefault();
+    if (!paymentTrip) return;
+    setPaymentSaving(true);
+    setPaymentError(null);
+    try {
+      const payment = await api.createRentalTripPayment(paymentTrip.id, {
+        amount: paymentForm.amount,
+        paymentDate: paymentForm.paymentDate,
+        paymentMode: paymentForm.paymentMode,
+        referenceNo: paymentForm.referenceNo || undefined,
+        notes: paymentForm.notes || undefined,
+      });
+      setTripPayments((current) => [payment, ...current]);
+      const updatedTrips = await api.listRentalTrips();
+      setTrips(updatedTrips);
+      setPaymentTrip(updatedTrips.find((trip) => trip.id === paymentTrip.id) ?? paymentTrip);
+      setPaymentForm((current) => ({
+        ...current,
+        amount: "",
+        referenceNo: "",
+        notes: "",
+      }));
+    } catch (e) {
+      setPaymentError(e instanceof ApiError ? e.message : "Failed to record payment.");
+    } finally {
+      setPaymentSaving(false);
+    }
   }
 
   function beginEditRenter(renter: RentalRenter) {
@@ -522,7 +592,8 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
         startsAt: newTripForm.startsAt,
         expectedEndAt: newTripForm.expectedEndAt,
         finalAmount: newTripForm.finalAmount,
-        advanceReceived: newTripForm.advanceReceived,
+        paymentDate: newTripForm.paymentDate,
+        paymentMode: newTripForm.paymentMode,
         securityDeposit: newTripForm.securityDeposit,
         notes: newTripForm.notes || undefined,
       });
@@ -542,6 +613,9 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
     return (
       <>
         {configs[targetResource].fields.map((field) => {
+          if (targetResource === "trips" && editingTripId && (field.key === "paymentDate" || field.key === "paymentMode")) {
+            return null;
+          }
           if (targetResource === "expenses" && field.key === "tripId") {
             return (
               <div key={field.key} className="block text-sm font-medium text-slate-700">
@@ -803,7 +877,8 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
           startsAt: form.startsAt,
           expectedEndAt: form.expectedEndAt,
           finalAmount: form.finalAmount,
-          advanceReceived: form.advanceReceived,
+          paymentDate: form.paymentDate,
+          paymentMode: form.paymentMode,
           securityDeposit: form.securityDeposit,
           notes: form.notes || undefined,
         };
@@ -880,7 +955,6 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
       startsAt: toLocalInput(trip.starts_at),
       expectedEndAt: toLocalInput(trip.expected_end_at),
       finalAmount: trip.final_amount ?? "0",
-      advanceReceived: trip.advance_received ?? "0",
       securityDeposit: trip.security_deposit ?? "0",
       notes: trip.notes ?? "",
     });
@@ -978,12 +1052,13 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
             )}
             {resource === "trips" && (
               <table className="w-full border-collapse text-sm">
-                <thead><tr>{["Trip", "Renter", "Vehicle", "Dates", "Status", "Balance", "Actions"].map((x) => <th key={x} className={thClass}>{x}</th>)}</tr></thead>
+                <thead><tr>{["Trip", "Renter", "Vehicle", "Dates", "Status", "Net payment", "Actions"].map((x) => <th key={x} className={thClass}>{x}</th>)}</tr></thead>
                 <tbody>{trips.map((t) => <tr key={t.id}>
                   <td className={tdClass}>{t.trip_no}</td><td className={tdClass}>{t.renter_name}</td><td className={tdClass}>{t.vehicle_no}</td>
                   <td className={tdClass}>{new Date(t.starts_at).toLocaleDateString("en-IN")} – {new Date(t.expected_end_at).toLocaleDateString("en-IN")}</td>
                   <td className={tdClass}><Badge tone={t.status === "completed" ? "green" : t.status === "cancelled" ? "red" : "slate"}>{t.status}</Badge></td>
-                  <td className={tdClass}>{formatAmount(t.balance_due)}</td><td className={tdClass}>
+                  <td className={tdClass}>{formatAmount(t.net_profit)}</td><td className={tdClass}>
+                    <button type="button" className="mr-2 text-emerald-700 hover:underline" onClick={() => void openTripPayments(t)}>Payments</button>
                     {(t.status === "booked" || t.status === "ongoing" || t.status === "completed") && <button className="mr-2 text-slate-700" onClick={() => beginEditTrip(t)}>Edit</button>}
                     {t.status === "booked" && <button className="mr-2 text-emerald-700" onClick={() => updateTrip(t, "ongoing")}>Start</button>}
                     {t.status === "ongoing" && <button className="text-emerald-700" onClick={() => updateTrip(t, "completed")}>Complete</button>}
@@ -1120,7 +1195,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
               Trip <strong>{tripToDelete.trip_no}</strong> for {tripToDelete.renter_name} will be permanently deleted. This cannot be undone.
             </p>
             <p className="mt-2 text-sm text-slate-500">
-              Trips with linked expenses or driver payouts cannot be deleted.
+              Trips with linked expenses, driver payouts, or renter payments cannot be deleted.
             </p>
             {deleteTripError && <p role="alert" className="mt-4 text-sm text-red-600">{deleteTripError}</p>}
             <div className="mt-6 flex justify-end gap-2">
@@ -1129,6 +1204,129 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
                 {deleteTripSaving ? "Deleting…" : "Delete trip"}
               </Button>
             </div>
+          </section>
+        </div>,
+        document.body,
+      )}
+      {paymentTrip && typeof document !== "undefined" && createPortal(
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !paymentSaving) setPaymentTrip(null);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="trip-payments-title"
+            className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-5 shadow-2xl sm:p-7"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="trip-payments-title" className="text-lg font-semibold text-slate-900">
+                  Payments for {paymentTrip.trip_no}
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {paymentTrip.renter_name} · Payments update the amount received; business-paid trip expenses reduce the net payment.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close trip payments"
+                disabled={paymentSaving}
+                onClick={() => setPaymentTrip(null)}
+                className="cursor-pointer rounded p-1 text-xl leading-none text-slate-500 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                ×
+              </button>
+            </div>
+            {paymentError && <p role="alert" className="mt-4 text-sm text-red-600">{paymentError}</p>}
+            {Number(paymentTrip.balance_due) > 0 ? <Card>
+              <h3 className="mb-3 text-sm font-semibold text-slate-700">Record a payment received</h3>
+              <form onSubmit={submitTripPayment} className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm font-medium text-slate-700">
+                  <span className="mb-1.5 block">Amount (₹)</span>
+                  <input
+                    required
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={paymentForm.amount}
+                    onChange={(event) => setPaymentForm((current) => ({ ...current, amount: event.target.value }))}
+                    className={inputClass}
+                  />
+                </label>
+                <label className="block text-sm font-medium text-slate-700">
+                  <span className="mb-1.5 block">Payment date</span>
+                  <input
+                    required
+                    type="date"
+                    value={paymentForm.paymentDate}
+                    onChange={(event) => setPaymentForm((current) => ({ ...current, paymentDate: event.target.value }))}
+                    className={inputClass}
+                  />
+                </label>
+                <label className="block text-sm font-medium text-slate-700">
+                  <span className="mb-1.5 block">Payment method</span>
+                  <select
+                    value={paymentForm.paymentMode}
+                    onChange={(event) => setPaymentForm((current) => ({ ...current, paymentMode: event.target.value as RentalTripPayment["payment_mode"] }))}
+                    className={inputClass}
+                  >
+                    {[
+                      ["cash", "Cash"],
+                      ["upi", "UPI"],
+                      ["bank_transfer", "Bank transfer"],
+                      ["cheque", "Cheque"],
+                      ["card", "Card"],
+                      ["other", "Other"],
+                    ].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
+                <label className="block text-sm font-medium text-slate-700">
+                  <span className="mb-1.5 block">Reference number (optional)</span>
+                  <input
+                    value={paymentForm.referenceNo}
+                    onChange={(event) => setPaymentForm((current) => ({ ...current, referenceNo: event.target.value }))}
+                    className={inputClass}
+                  />
+                </label>
+                <label className="block text-sm font-medium text-slate-700 sm:col-span-2">
+                  <span className="mb-1.5 block">Notes (optional)</span>
+                  <input
+                    value={paymentForm.notes}
+                    onChange={(event) => setPaymentForm((current) => ({ ...current, notes: event.target.value }))}
+                    className={inputClass}
+                  />
+                </label>
+                <div className="flex justify-end sm:col-span-2">
+                  <Button type="submit" disabled={paymentSaving}>
+                    {paymentSaving ? "Recording…" : "Record payment"}
+                  </Button>
+                </div>
+              </form>
+            </Card> : <p className="mt-4 rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">This trip is fully paid.</p>}
+            <h3 className="mb-2 mt-5 text-sm font-semibold text-slate-700">Payment history</h3>
+            {paymentLoading ? <p className="text-sm text-slate-500">Loading payments…</p> : (
+              <div className={tableWrapClass}>
+                <table className="w-full border-collapse text-sm">
+                  <thead><tr>{["Date", "Amount", "Method", "Reference", "Notes"].map((heading) => <th key={heading} className={thClass}>{heading}</th>)}</tr></thead>
+                  <tbody>
+                    {tripPayments.map((payment) => (
+                      <tr key={payment.id}>
+                        <td className={tdClass}>{payment.payment_date.slice(0, 10)}</td>
+                        <td className={tdClass}>{formatAmount(payment.amount)}</td>
+                        <td className={tdClass}>{payment.payment_mode.replace(/_/g, " ")}</td>
+                        <td className={tdClass}>{payment.reference_no || "—"}</td>
+                        <td className={tdClass}>{payment.notes || "—"}</td>
+                      </tr>
+                    ))}
+                    {!tripPayments.length && <tr><td className={tdClass + " text-center text-slate-400"} colSpan={5}>No payments recorded for this trip yet.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         </div>,
         document.body,
@@ -1149,8 +1347,8 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 id="create-trip-title" className="text-lg font-semibold text-slate-900">Create Trip</h2>
-                <p className="mt-1 text-sm text-slate-500">The new trip will be selected for this expense.</p>
+                <h2 id="create-trip-title" className="text-lg font-semibold text-slate-900">Record Completed Trip</h2>
+                <p className="mt-1 text-sm text-slate-500">The trip amount will be recorded as received, and the trip selected for this expense.</p>
               </div>
               <button
                 type="button"
@@ -1203,9 +1401,9 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
                 ["pickupLocation", "Pickup location", "text"],
                 ["destination", "Destination", "text"],
                 ["startsAt", "Start date and time", "datetime-local"],
-                ["expectedEndAt", "Expected end", "datetime-local"],
+                ["expectedEndAt", "Trip end", "datetime-local"],
                 ["finalAmount", "Final amount (₹)", "number"],
-                ["advanceReceived", "Advance received (₹)", "number"],
+                ["paymentDate", "Payment date", "date"],
                 ["securityDeposit", "Security deposit (₹)", "number"],
                 ["notes", "Trip notes", "text"],
               ] as const).map(([key, label, type]) => {
@@ -1225,7 +1423,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
                   <label key={key} className="block text-sm font-medium text-slate-700">
                     <span className="mb-1.5 block">{label}{key === "finalAmount" ? " *" : ""}</span>
                     <input
-                      required={key === "finalAmount"}
+                      required={key === "finalAmount" || key === "paymentDate"}
                       type={type}
                       min={type === "number" ? "0" : undefined}
                       step={type === "number" ? "0.01" : undefined}
@@ -1236,9 +1434,26 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
                   </label>
                 );
               })}
+              <label className="block text-sm font-medium text-slate-700">
+                <span className="mb-1.5 block">Payment mode</span>
+                <select
+                  value={newTripForm.paymentMode}
+                  onChange={(event) => setNewTripField("paymentMode", event.target.value)}
+                  className={inputClass}
+                >
+                  {[
+                    ["cash", "Cash"],
+                    ["upi", "UPI"],
+                    ["bank_transfer", "Bank transfer"],
+                    ["cheque", "Cheque"],
+                    ["card", "Card"],
+                    ["other", "Other"],
+                  ].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
               <div className="col-span-full flex justify-end gap-2 border-t border-slate-200 pt-4">
                 <Button type="button" variant="secondary" disabled={createTripSaving} onClick={() => setCreateTripOpen(false)}>Cancel</Button>
-                <Button type="submit" disabled={createTripSaving}>{createTripSaving ? "Creating…" : "Create trip"}</Button>
+                <Button type="submit" disabled={createTripSaving}>{createTripSaving ? "Saving…" : "Save completed trip"}</Button>
               </div>
             </form>
           </section>

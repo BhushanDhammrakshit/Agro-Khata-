@@ -305,11 +305,23 @@ export interface RentalTrip {
   final_amount: string;
   total_received: string;
   balance_due: string;
+  net_profit: string;
   advance_received?: string;
   security_deposit?: string;
   self_drive?: boolean;
   notes?: string;
   km_driven?: string;
+}
+
+export interface RentalTripPayment {
+  id: string;
+  trip_id: string;
+  amount: string;
+  payment_date: string;
+  payment_mode: "cash" | "upi" | "bank_transfer" | "cheque" | "card" | "other";
+  reference_no?: string;
+  notes?: string;
+  created_at: string;
 }
 
 export interface RentalMaintenance {
@@ -817,8 +829,12 @@ export const api = {
   deleteRenter: (id: string) =>
     request<{ id: string }>(`/renters/${id}`, { method: "DELETE" }).finally(() => invalidate("/renters", "/trips")),
   listRentalTrips: () => cachedRequest<RentalTrip[]>("/trips", LIST_TTL),
-  createRentalTrip: (dto: { renterId: string; vehicleId: string; driverId?: string; selfDrive?: boolean; pickupLocation?: string; destination?: string; startsAt: string; expectedEndAt: string; finalAmount: string; advanceReceived?: string; securityDeposit?: string; paymentMode?: string; notes?: string }) =>
-    request<RentalTrip>("/trips", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/trips")),
+  listRentalTripPayments: (tripId: string) =>
+    request<RentalTripPayment[]>(`/trips/${tripId}/payments`),
+  createRentalTripPayment: (tripId: string, dto: { amount: string; paymentDate: string; paymentMode: RentalTripPayment["payment_mode"]; referenceNo?: string; notes?: string }) =>
+    request<RentalTripPayment>(`/trips/${tripId}/payments`, { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/trips", "/renters")),
+  createRentalTrip: (dto: { renterId: string; vehicleId: string; driverId?: string; selfDrive?: boolean; pickupLocation?: string; destination?: string; startsAt: string; expectedEndAt: string; finalAmount: string; advanceReceived?: string; securityDeposit?: string; paymentDate?: string; paymentMode?: string; notes?: string }) =>
+    request<RentalTrip>("/trips", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/trips", "/renters")),
   updateRentalTripStatus: (id: string, dto: { status: "ongoing" | "completed" | "cancelled"; actualEndAt?: string; kmDriven?: string }) =>
     request<RentalTrip>(`/trips/${id}/status`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/trips")),
   updateRentalTrip: (id: string, dto: { renterId: string; vehicleId: string; driverId?: string; selfDrive: boolean; pickupLocation?: string; destination?: string; startsAt: string; expectedEndAt: string; finalAmount: string; advanceReceived?: string; securityDeposit?: string; notes?: string }) =>

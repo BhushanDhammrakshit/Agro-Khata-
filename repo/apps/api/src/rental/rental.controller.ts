@@ -17,6 +17,7 @@ import {
   CreateMaintenanceDto,
   CreateRenterDto,
   CreateRentalExpenseDto,
+  CreateRentalTripPaymentDto,
   CreateRentalTripDto,
   CreateVehicleDocumentDto,
   UpdateDriverPayoutDto,
@@ -62,6 +63,20 @@ export class RentalController {
   @Get('trips')
   listTrips() {
     return this.rentalService.listTrips();
+  }
+
+  @Get('trips/:id/payments')
+  listTripPayments(@Param('id') id: string) {
+    return this.rentalService.listTripPayments(id);
+  }
+
+  @Post('trips/:id/payments')
+  @Roles(...WRITE_ROLES)
+  createTripPayment(
+    @Param('id') id: string,
+    @Body() dto: CreateRentalTripPaymentDto,
+  ) {
+    return this.rentalService.createTripPayment(id, dto);
   }
 
   @Post('trips')
