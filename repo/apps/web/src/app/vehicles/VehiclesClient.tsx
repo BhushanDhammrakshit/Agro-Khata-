@@ -268,6 +268,10 @@ export function VehiclesClient({ initialVehicles }: { initialVehicles: Vehicle[]
   const [deleteTarget, setDeleteTarget] = useState<Vehicle | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  React.useEffect(() => {
+    if (me) api.cacheRentalRecords(me.tenantId, "vehicles", initialVehicles);
+  }, [initialVehicles, me]);
+
   function toggleExpenses(vehicleId: string) {
     setExpandedVehicleId((current) => (current === vehicleId ? null : vehicleId));
   }

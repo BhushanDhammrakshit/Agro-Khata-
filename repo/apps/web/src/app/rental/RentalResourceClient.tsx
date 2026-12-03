@@ -21,6 +21,7 @@ import {
   RentalRenter,
   RentalTrip,
   RentalTripPayment,
+  RentalRecordCollection,
   Vehicle,
 } from "@/lib/api";
 import { EXPENSE_CATEGORIES } from "@/lib/expense-categories";
@@ -234,6 +235,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [showTripForm, setShowTripForm] = useState(false);
   const [editingTripId, setEditingTripId] = useState<string | null>(null);
   const [editingRecord, setEditingRecord] = useState<{ resource: Resource; id: string } | null>(null);
   const [recordToDelete, setRecordToDelete] = useState<{ resource: Resource; id: string; label: string } | null>(null);
@@ -281,6 +283,39 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
     setLoading(true);
     setError(null);
     try {
+      const tenant = await api.getMyTenant();
+      let restoredCache = false;
+      const restore = <T extends object,>(
+        collection: RentalRecordCollection,
+        setter: (records: T[]) => void,
+      ) => {
+        const cached = api.getCachedRentalRecords<T>(tenant.id, collection);
+        if (cached !== null) {
+          setter(cached);
+          restoredCache = true;
+        }
+      };
+      if (resource === "renters") restore<RentalRenter>("renters", setRenters);
+      if (resource === "trips") {
+        restore<RentalRenter>("renters", setRenters);
+        restore<Vehicle>("vehicles", (records) => setVehicles(records.filter((record) => record.isActive)));
+        restore<Driver>("drivers", (records) => setDrivers(records.filter((record) => record.isActive)));
+        restore<RentalTrip>("trips", setTrips);
+      }
+      if (resource === "maintenance" || resource === "expenses") {
+        restore<RentalRenter>("renters", setRenters);
+        restore<Vehicle>("vehicles", (records) => setVehicles(records.filter((record) => record.isActive)));
+        restore<Driver>("drivers", (records) => setDrivers(records.filter((record) => record.isActive)));
+        restore<RentalMaintenance>("maintenance", setMaintenance);
+        restore<RentalTrip>("trips", setTrips);
+        restore<RentalExpense>("expenses", setExpenses);
+      }
+      if (resource === "driver-payouts") {
+        restore<Driver>("drivers", (records) => setDrivers(records.filter((record) => record.isActive)));
+        restore<DriverPayout>("driver-payouts", setPayouts);
+        restore<RentalTrip>("trips", setTrips);
+      }
+      if (restoredCache) setLoading(false);
       if (resource === "renters") setRenters(await api.listRenters());
       if (resource === "trips") {
         const [r, v, d, t] = await Promise.all([api.listRenters(), api.listVehicles(), api.listDrivers(), api.listRentalTrips()]);
@@ -929,6 +964,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
       setForm(initialForm[formResource]);
       setEditingRecord(null);
       setEditingTripId(null);
+      if (resource === "trips") setShowTripForm(false);
       setAddingCategory(false);
       setCategoryDraft("");
       await load();
@@ -940,6 +976,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
   }
 
   function beginEditTrip(trip: RentalTrip) {
+    setShowTripForm(false);
     const toLocalInput = (value: string) => {
       const date = new Date(value);
       const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
@@ -1019,13 +1056,28 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
             ))}
           </div>
         )}
-        {!editingTripId && <Card>
+        {resource === "trips" && !showTripForm && !editingTripId && (
+          <div className="flex justify-end">
+            <Button type="button" onClick={() => {
+              setForm(initialForm.trips);
+              setError(null);
+              setShowTripForm(true);
+            }}>
+              Add Trip
+            </Button>
+          </div>
+        )}
+        {(!editingTripId && (resource !== "trips" || showTripForm || Boolean(editingRecord))) && <Card>
           <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
             {editingRecord ? "Edit" : "Add"} {formResource === "driver-payouts" ? "Payout" : formResource === "expenses" ? "Expense" : formResource === "maintenance" ? "Record" : formResource === "trips" ? "Trip" : "Renter"}
           </h2>
           <form onSubmit={submit} className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {renderResourceFields(formResource)}
             <div className="flex items-end justify-end gap-2">
+              {resource === "trips" && showTripForm && <Button type="button" variant="secondary" disabled={saving} onClick={() => {
+                setShowTripForm(false);
+                setError(null);
+              }}>Cancel</Button>}
               {editingRecord && <Button type="button" variant="secondary" disabled={saving} onClick={cancelEditRecord}>Cancel</Button>}
               <Button type="submit" disabled={saving}>{saving ? "Saving…" : editingRecord ? "Save changes" : "Save"}</Button>
             </div>

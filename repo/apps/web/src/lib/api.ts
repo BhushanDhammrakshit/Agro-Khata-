@@ -46,6 +46,18 @@ const REF_TTL     = 60_000;  // stable reference data: parties, items, etc.
 const LIST_TTL    = 30_000;  // mutable lists: invoices, expenses, KPIs
 const SESSION_TTL = 300_000; // session-scoped data: getMe, getMyTenant
 
+export type RentalRecordCollection =
+  | "drivers"
+  | "vehicles"
+  | "renters"
+  | "trips"
+  | "maintenance"
+  | "expenses"
+  | "driver-payouts";
+
+const RENTAL_RECORDS_STORAGE_PREFIX = "vajabaki:rental-records:latest:";
+const LEGACY_RENTAL_TRIPS_STORAGE_PREFIX = "vajabaki:rental-trips:latest:";
+
 function cachedRequest<T>(path: string, ttl = REF_TTL): Promise<T> {
   const now = Date.now();
   const hit = getCache.get(path);
@@ -74,6 +86,132 @@ function invalidate(...prefixes: string[]) {
   for (const key of getCache.keys()) {
     if (prefixes.some((p) => key.startsWith(p))) getCache.delete(key);
   }
+  const rentalPaths = [
+    "/drivers",
+    "/vehicles",
+    "/renters",
+    "/trips",
+    "/maintenance",
+    "/rental-expenses",
+    "/driver-payouts",
+  ];
+  if (rentalPaths.some((path) =>
+    prefixes.some((prefix) => prefix === path || prefix.startsWith(`${path}/`)),
+  )) {
+    clearPersistentRentalRecordCache();
+  }
+}
+
+function clearPersistentRentalRecordCache() {
+  if (typeof window === "undefined") return;
+  try {
+    for (let index = window.localStorage.length - 1; index >= 0; index -= 1) {
+      const key = window.localStorage.key(index);
+      if (
+        key?.startsWith(RENTAL_RECORDS_STORAGE_PREFIX) ||
+        key?.startsWith(LEGACY_RENTAL_TRIPS_STORAGE_PREFIX)
+      ) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  } catch (error) {
+    console.warn("Unable to clear cached rental trips.", error);
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isRentalRecordArray(value: unknown): value is Record<string, unknown>[] {
+  return Array.isArray(value) && value.every((record: unknown) =>
+    isRecord(record) &&
+    "id" in record &&
+    typeof record.id === "string",
+  );
+}
+
+function readCachedRentalRecords<T>(
+  tenantId: string,
+  collection: RentalRecordCollection,
+): T[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const key = `${RENTAL_RECORDS_STORAGE_PREFIX}${tenantId}:${collection}`;
+    const stored = window.localStorage.getItem(key);
+    const legacyKey = collection === "trips"
+      ? `${LEGACY_RENTAL_TRIPS_STORAGE_PREFIX}${tenantId}`
+      : null;
+    const legacyStored = stored || (legacyKey ? window.localStorage.getItem(legacyKey) : null);
+    if (!legacyStored) return null;
+    const parsed: unknown = JSON.parse(legacyStored);
+    if (!isRentalRecordArray(parsed)) {
+      window.localStorage.removeItem(key);
+      if (legacyKey) window.localStorage.removeItem(legacyKey);
+      return null;
+    }
+    if (!stored) {
+      cacheLatestRentalRecords(tenantId, collection, parsed);
+      if (legacyKey) window.localStorage.removeItem(legacyKey);
+    }
+    return parsed.slice(0, 10) as T[];
+  } catch (error) {
+    console.warn("Unable to read cached rental records.", error);
+    return null;
+  }
+}
+
+function rentalRecordTimestamp(value: object): number {
+  if (!isRecord(value)) return 0;
+  for (const field of [
+    "created_at",
+    "createdAt",
+    "updated_at",
+    "updatedAt",
+    "starts_at",
+    "payment_date",
+    "expense_date",
+    "maintenance_date",
+  ]) {
+    const fieldValue = value[field];
+    if (typeof fieldValue === "string") {
+      const timestamp = Date.parse(fieldValue);
+      if (Number.isFinite(timestamp)) return timestamp;
+    }
+  }
+  return 0;
+}
+
+function cacheLatestRentalRecords(
+  tenantId: string,
+  collection: RentalRecordCollection,
+  records: object[],
+) {
+  if (typeof window === "undefined") return;
+  const latest = [...records]
+    .sort((a, b) => rentalRecordTimestamp(b) - rentalRecordTimestamp(a))
+    .slice(0, 10);
+  try {
+    window.localStorage.setItem(
+      `${RENTAL_RECORDS_STORAGE_PREFIX}${tenantId}:${collection}`,
+      JSON.stringify(latest),
+    );
+  } catch (error) {
+    console.warn(`Unable to cache latest ${collection} records.`, error);
+  }
+}
+
+async function cachedRentalRecords<T extends object>(
+  collection: RentalRecordCollection,
+  path: string,
+  ttl: number,
+): Promise<T[]> {
+  const [tenant, records] = await Promise.all([
+    cachedRequest<TenantSummary>("/tenants/me", SESSION_TTL),
+    cachedRequest<T[]>(path, ttl),
+  ]);
+  cacheLatestRentalRecords(tenant.id, collection, records);
+  return records;
 }
 
 // Every cached response is scoped to whichever tenant was active when it was
@@ -82,6 +220,7 @@ function invalidate(...prefixes: string[]) {
 function clearCache() {
   getCache.clear();
   inflight.clear();
+  clearPersistentRentalRecordCache();
 }
 
 export interface TenantSummary {
@@ -301,6 +440,7 @@ export interface RentalTrip {
   starts_at: string;
   expected_end_at: string;
   actual_end_at?: string;
+  created_at?: string;
   status: "booked" | "ongoing" | "completed" | "cancelled";
   final_amount: string;
   total_received: string;
@@ -797,7 +937,7 @@ export const api = {
     request<{ id: string }>(`/transactions/${id}`, { method: "DELETE" }).finally(() => invalidate("/transactions")),
 
   // Drivers
-  listDrivers: () => cachedRequest<Driver[]>("/drivers"),
+  listDrivers: () => cachedRentalRecords<Driver>("drivers", "/drivers", REF_TTL),
   createDriver: (dto: { name: string; licenceNo?: string; phone?: string }) =>
     request<Driver>("/drivers", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/drivers")),
   updateDriver: (id: string, dto: Partial<Driver>) =>
@@ -807,7 +947,7 @@ export const api = {
   reactivateDriver: (id: string) =>
     request<Driver>(`/drivers/${id}/reactivate`, { method: "POST" }).finally(() => invalidate("/drivers")),
 
-  listVehicles: () => cachedRequest<Vehicle[]>("/vehicles"),
+  listVehicles: () => cachedRentalRecords<Vehicle>("vehicles", "/vehicles", REF_TTL),
   createVehicle: (dto: { vehicleNo: string; name?: string; loadCapacity?: string }) =>
     request<Vehicle>("/vehicles", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/vehicles")),
   updateVehicle: (id: string, dto: Partial<Vehicle>) =>
@@ -821,14 +961,23 @@ export const api = {
   createVehicleDocument: (vehicleId: string, dto: { documentType: string; documentNumber?: string; fileName?: string; fileData: string }) =>
     request<VehicleDocument>(`/vehicles/${vehicleId}/documents`, { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate(`/vehicles/${vehicleId}/documents`)),
 
-  listRenters: () => cachedRequest<RentalRenter[]>("/renters", LIST_TTL),
+  listRenters: () => cachedRentalRecords<RentalRenter>("renters", "/renters", LIST_TTL),
   createRenter: (dto: { name: string; phone?: string; alternatePhone?: string; address?: string; renterType?: "individual" | "company"; notes?: string; doNotRent?: boolean }) =>
     request<RentalRenter>("/renters", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/renters")),
   updateRenter: (id: string, dto: { name: string; phone?: string; alternatePhone?: string; address?: string; renterType?: "individual" | "company"; notes?: string; doNotRent?: boolean }) =>
     request<RentalRenter>(`/renters/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/renters", "/trips")),
   deleteRenter: (id: string) =>
     request<{ id: string }>(`/renters/${id}`, { method: "DELETE" }).finally(() => invalidate("/renters", "/trips")),
-  listRentalTrips: () => cachedRequest<RentalTrip[]>("/trips", LIST_TTL),
+  listRentalTrips: () => cachedRentalRecords<RentalTrip>("trips", "/trips", LIST_TTL),
+  getCachedRentalRecords: <T extends object>(
+    tenantId: string,
+    collection: RentalRecordCollection,
+  ) => readCachedRentalRecords<T>(tenantId, collection),
+  cacheRentalRecords: <T extends object>(
+    tenantId: string,
+    collection: RentalRecordCollection,
+    records: T[],
+  ) => cacheLatestRentalRecords(tenantId, collection, records),
   listRentalTripPayments: (tripId: string) =>
     request<RentalTripPayment[]>(`/trips/${tripId}/payments`),
   createRentalTripPayment: (tripId: string, dto: { amount: string; paymentDate: string; paymentMode: RentalTripPayment["payment_mode"]; referenceNo?: string; notes?: string }) =>
@@ -841,7 +990,7 @@ export const api = {
     request<RentalTrip>(`/trips/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/trips")),
   deleteRentalTrip: (id: string) =>
     request<{ id: string }>(`/trips/${id}`, { method: "DELETE" }).finally(() => invalidate("/trips")),
-  listRentalMaintenance: () => cachedRequest<RentalMaintenance[]>("/maintenance", LIST_TTL),
+  listRentalMaintenance: () => cachedRentalRecords<RentalMaintenance>("maintenance", "/maintenance", LIST_TTL),
   createRentalMaintenance: (dto: { vehicleId: string; maintenanceType: string; maintenanceDate: string; cost: string; description?: string; status?: "in_progress" | "completed"; nextServiceDate?: string }) =>
     request<RentalMaintenance>("/maintenance", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/maintenance", "/vehicles")),
   updateRentalMaintenance: (id: string, dto: { vehicleId: string; maintenanceType: string; maintenanceDate: string; cost: string; description?: string; status?: "in_progress" | "completed"; nextServiceDate?: string }) =>
@@ -850,14 +999,14 @@ export const api = {
     request<{ id: string }>(`/maintenance/${id}`, { method: "DELETE" }).finally(() => invalidate("/maintenance", "/vehicles")),
   updateRentalMaintenanceStatus: (id: string, status: "in_progress" | "completed") =>
     request<RentalMaintenance>(`/maintenance/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }).finally(() => invalidate("/maintenance", "/vehicles")),
-  listRentalExpenses: () => cachedRequest<RentalExpense[]>("/rental-expenses", LIST_TTL),
+  listRentalExpenses: () => cachedRentalRecords<RentalExpense>("expenses", "/rental-expenses", LIST_TTL),
   createRentalExpense: (dto: { expenseType: "trip" | "general"; tripId?: string; vehicleId?: string; expenseDate: string; category: string; amount: string; paidBy: "owner" | "driver" | "renter"; paymentMode: string; notes?: string }) =>
     request<RentalExpense>("/rental-expenses", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/rental-expenses", "/trips")),
   updateRentalExpense: (id: string, dto: { expenseType: "trip" | "general"; tripId?: string; vehicleId?: string; expenseDate: string; category: string; amount: string; paidBy: "owner" | "driver" | "renter"; paymentMode: string; notes?: string }) =>
     request<RentalExpense>(`/rental-expenses/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/rental-expenses", "/trips")),
   deleteRentalExpense: (id: string) =>
     request<{ id: string }>(`/rental-expenses/${id}`, { method: "DELETE" }).finally(() => invalidate("/rental-expenses", "/trips")),
-  listDriverPayouts: () => cachedRequest<DriverPayout[]>("/driver-payouts", LIST_TTL),
+  listDriverPayouts: () => cachedRentalRecords<DriverPayout>("driver-payouts", "/driver-payouts", LIST_TTL),
   createDriverPayout: (dto: { driverId: string; tripIds: string[]; periodFrom: string; periodTo: string; basePay?: string; tripAllowances?: string; advancesDeducted?: string; netPaid: string; paymentDate: string; paymentMode: string; notes?: string }) =>
     request<DriverPayout>("/driver-payouts", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/driver-payouts")),
   updateDriverPayout: (id: string, dto: { driverId: string; tripIds: string[]; periodFrom: string; periodTo: string; basePay?: string; tripAllowances?: string; advancesDeducted?: string; netPaid: string; paymentDate: string; paymentMode: string; notes?: string }) =>
