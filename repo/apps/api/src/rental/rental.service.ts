@@ -218,7 +218,7 @@ export class RentalService {
         balance_due=GREATEST(final_amount-(COALESCE(total_received,0)+$3::numeric),0),
         net_profit=GREATEST(
           COALESCE(total_received,0)+$3::numeric-COALESCE((
-            SELECT SUM(amount) FROM rental_expenses
+            SELECT SUM(amount) FROM expenses
             WHERE tenant_id=$1 AND trip_id=$2 AND paid_by='owner'
           ),0),0),
         updated_at=now()
@@ -487,7 +487,7 @@ export class RentalService {
         notes=$22, final_amount=$23::numeric,
         balance_due=GREATEST($23::numeric-(total_received-advance_received+$18::numeric),0),
         net_profit=GREATEST(total_received-advance_received+$18::numeric-COALESCE((
-          SELECT SUM(amount) FROM rental_expenses
+          SELECT SUM(amount) FROM expenses
           WHERE tenant_id=$1 AND trip_id=$2 AND paid_by='owner'
         ),0),0),
         updated_at=now()
@@ -563,7 +563,7 @@ export class RentalService {
 
     const [links] = await this.manager.query(
       `SELECT
-         EXISTS (SELECT 1 FROM rental_expenses WHERE tenant_id=$1 AND trip_id=$2) AS has_expenses,
+         EXISTS (SELECT 1 FROM expenses WHERE tenant_id=$1 AND trip_id=$2) AS has_expenses,
          EXISTS (SELECT 1 FROM driver_payout_trips WHERE tenant_id=$1 AND trip_id=$2) AS has_payouts,
          EXISTS (SELECT 1 FROM rental_trip_payments WHERE tenant_id=$1 AND trip_id=$2) AS has_payments`,
       [this.tenantId, id],
@@ -630,7 +630,7 @@ export class RentalService {
           ELSE balance_due END,
         net_profit=CASE WHEN $3='completed' THEN
           GREATEST(total_received-COALESCE((
-            SELECT SUM(amount) FROM rental_expenses
+            SELECT SUM(amount) FROM expenses
             WHERE tenant_id=$1 AND trip_id=$2 AND paid_by='owner'
           ),0),0)
           ELSE net_profit END,
@@ -826,16 +826,29 @@ export class RentalService {
     );
   }
 
-  async listRentalExpenses(): Promise<DbRow[]> {
+  async listRentalExpenses(
+    vehicleId?: string,
+    tripId?: string,
+  ): Promise<DbRow[]> {
     await this.ensureRentalBusiness();
+    const params: unknown[] = [this.tenantId];
+    let where = 'e.tenant_id=$1';
+    if (vehicleId) {
+      params.push(vehicleId);
+      where += ` AND e.vehicle_id=$${params.length}`;
+    }
+    if (tripId) {
+      params.push(tripId);
+      where += ` AND e.trip_id=$${params.length}`;
+    }
     return this.manager.query(
       `SELECT e.*, t.trip_no, v.vehicle_no, d.name AS driver_name
-       FROM rental_expenses e
+       FROM expenses e
        LEFT JOIN rental_trips t ON t.id=e.trip_id AND t.tenant_id=e.tenant_id
        LEFT JOIN vehicles v ON v.id=e.vehicle_id AND v.tenant_id=e.tenant_id
        LEFT JOIN drivers d ON d.id=e.driver_id AND d.tenant_id=e.tenant_id
-       WHERE e.tenant_id=$1 ORDER BY e.expense_date DESC, e.created_at DESC`,
-      [this.tenantId],
+       WHERE ${where} ORDER BY e.expense_date DESC, e.created_at DESC`,
+      params,
     );
   }
 
@@ -848,65 +861,46 @@ export class RentalService {
       );
     }
 
-    let vehicleId = dto.vehicleId ?? null;
+    const vehicleId = dto.vehicleId ?? null;
     let driverId: string | null = null;
-    if (dto.expenseType === 'trip') {
-      if (!dto.tripId)
-        throw new BadRequestException('Select a trip for this expense.');
+    if (dto.tripId) {
       const [trip] = await this.manager.query(
-        'SELECT id, vehicle_id, driver_id, status FROM rental_trips WHERE tenant_id=$1 AND id=$2',
+        'SELECT id, driver_id FROM rental_trips WHERE tenant_id=$1 AND id=$2',
         [this.tenantId, dto.tripId],
       );
       if (!trip)
         throw new NotFoundException('Trip not found in this business.');
-      vehicleId = trip.vehicle_id;
       driverId = trip.driver_id;
-    } else if (vehicleId) {
-      await this.assertOwned('vehicles', vehicleId, 'Vehicle');
     }
+    if (vehicleId) await this.assertOwned('vehicles', vehicleId, 'Vehicle');
 
     const [expense] = await this.manager.query(
-      `INSERT INTO rental_expenses
-        (tenant_id, expense_type, trip_id, vehicle_id, driver_id, expense_date, category,
-         amount, paid_by, payment_mode, bill_photo, litres, rate_per_litre, odometer, notes, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+      `INSERT INTO expenses
+        (tenant_id, category, amount, expense_date, payment_mode, vehicle_id, created_by,
+         trip_id, paid_by, driver_id, bill_photo, litres, rate_per_litre, odometer, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
       [
         this.tenantId,
-        dto.expenseType,
-        dto.tripId ?? null,
-        vehicleId,
-        driverId,
-        dto.expenseDate,
         dto.category,
         dto.amount,
-        dto.paidBy,
+        dto.expenseDate,
         dto.paymentMode,
+        vehicleId,
+        this.tenantContext.getUserId() ?? null,
+        dto.tripId ?? null,
+        dto.paidBy,
+        driverId,
         dto.billPhoto ?? null,
         dto.litres ?? null,
         dto.ratePerLitre ?? null,
         dto.odometer ?? null,
         dto.notes ?? null,
-        this.tenantContext.getUserId() ?? null,
       ],
     );
-    if (dto.tripId) {
-      await this.manager.query(
-        `UPDATE rental_trips
-         SET total_expenses=COALESCE(total_expenses,0)+$3,
-             net_profit=CASE WHEN status='completed'
-               THEN GREATEST(COALESCE(total_received,0)-COALESCE((
-                 SELECT SUM(amount) FROM rental_expenses
-                 WHERE tenant_id=$1 AND trip_id=$2 AND paid_by='owner'
-               ),0),0)
-               ELSE net_profit END,
-             updated_at=now()
-         WHERE tenant_id=$1 AND id=$2`,
-        [this.tenantId, dto.tripId, dto.amount],
-      );
-    }
+    if (dto.tripId) await this.recalculateTripExpenses(dto.tripId);
     await this.auditLog.record({
       action: 'rental_expense.created',
-      entityType: 'rental_expense',
+      entityType: 'expense',
       entityId: expense.id,
       after: expense,
     });
@@ -919,7 +913,7 @@ export class RentalService {
   ): Promise<DbRow> {
     await this.ensureRentalBusiness();
     const [before] = await this.manager.query(
-      'SELECT * FROM rental_expenses WHERE tenant_id=$1 AND id=$2',
+      'SELECT * FROM expenses WHERE tenant_id=$1 AND id=$2',
       [this.tenantId, id],
     );
     if (!before) throw new NotFoundException('Rental expense not found.');
@@ -930,42 +924,35 @@ export class RentalService {
       );
     }
 
-    let vehicleId = dto.vehicleId ?? null;
+    const vehicleId = dto.vehicleId ?? null;
     let driverId: string | null = null;
-    if (dto.expenseType === 'trip') {
-      if (!dto.tripId) {
-        throw new BadRequestException('Select a trip for this expense.');
-      }
+    if (dto.tripId) {
       const [trip] = await this.manager.query(
-        'SELECT id, vehicle_id, driver_id FROM rental_trips WHERE tenant_id=$1 AND id=$2',
+        'SELECT id, driver_id FROM rental_trips WHERE tenant_id=$1 AND id=$2',
         [this.tenantId, dto.tripId],
       );
       if (!trip) {
         throw new NotFoundException('Trip not found in this business.');
       }
-      vehicleId = trip.vehicle_id;
       driverId = trip.driver_id;
-    } else if (vehicleId) {
-      await this.assertOwned('vehicles', vehicleId, 'Vehicle');
     }
+    if (vehicleId) await this.assertOwned('vehicles', vehicleId, 'Vehicle');
 
     const [after] = await this.manager.query(
-      `UPDATE rental_expenses SET expense_type=$3, trip_id=$4, vehicle_id=$5,
-        driver_id=$6, expense_date=$7, category=$8, amount=$9, paid_by=$10,
-        payment_mode=$11, notes=$12
+      `UPDATE expenses SET category=$3, amount=$4, expense_date=$5, payment_mode=$6,
+        vehicle_id=$7, trip_id=$8, paid_by=$9, driver_id=$10, notes=$11, updated_at=now()
        WHERE tenant_id=$1 AND id=$2 RETURNING *`,
       [
         this.tenantId,
         id,
-        dto.expenseType,
-        dto.expenseType === 'trip' ? dto.tripId : null,
-        vehicleId,
-        driverId,
-        dto.expenseDate,
         dto.category,
         dto.amount,
-        dto.paidBy,
+        dto.expenseDate,
         dto.paymentMode,
+        vehicleId,
+        dto.tripId ?? null,
+        dto.paidBy,
+        driverId,
         dto.notes ?? null,
       ],
     );
@@ -977,7 +964,7 @@ export class RentalService {
     }
     await this.auditLog.record({
       action: 'rental_expense.updated',
-      entityType: 'rental_expense',
+      entityType: 'expense',
       entityId: id,
       before,
       after,
@@ -988,18 +975,18 @@ export class RentalService {
   async deleteRentalExpense(id: string): Promise<{ id: string }> {
     await this.ensureRentalBusiness();
     const [before] = await this.manager.query(
-      'SELECT * FROM rental_expenses WHERE tenant_id=$1 AND id=$2',
+      'SELECT * FROM expenses WHERE tenant_id=$1 AND id=$2',
       [this.tenantId, id],
     );
     if (!before) throw new NotFoundException('Rental expense not found.');
     await this.manager.query(
-      'DELETE FROM rental_expenses WHERE tenant_id=$1 AND id=$2',
+      'DELETE FROM expenses WHERE tenant_id=$1 AND id=$2',
       [this.tenantId, id],
     );
     if (before.trip_id) await this.recalculateTripExpenses(before.trip_id);
     await this.auditLog.record({
       action: 'rental_expense.deleted',
-      entityType: 'rental_expense',
+      entityType: 'expense',
       entityId: id,
       before,
     });
@@ -1009,11 +996,11 @@ export class RentalService {
   private async recalculateTripExpenses(tripId: string): Promise<void> {
     await this.manager.query(
       `UPDATE rental_trips SET
-        total_expenses=(SELECT COALESCE(SUM(amount),0) FROM rental_expenses
+        total_expenses=(SELECT COALESCE(SUM(amount),0) FROM expenses
           WHERE tenant_id=$1 AND trip_id=$2),
         net_profit=CASE WHEN status='completed'
           THEN GREATEST(COALESCE(total_received,0)-
-            (SELECT COALESCE(SUM(amount),0) FROM rental_expenses
+            (SELECT COALESCE(SUM(amount),0) FROM expenses
               WHERE tenant_id=$1 AND trip_id=$2 AND paid_by='owner'),0)
           ELSE net_profit END,
         updated_at=now()

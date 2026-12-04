@@ -12,9 +12,11 @@ import { EditIcon, DeleteIcon, RestoreIcon } from "@/components/ui/icons";
 import { inputClass, tableWrapClass, tdClass, thClass } from "@/components/ui/styles";
 import { PhoneInput, withPrefix, stripPrefix } from "@/components/PhoneInput";
 import { useAppUser } from "@/lib/AppUserContext";
+import { RentalSectionTabs } from "@/components/RentalSectionTabs";
 
 export function DriversClient({ initialDrivers }: { initialDrivers: Driver[] }) {
   const { me } = useAppUser();
+  const rentalBusiness = me?.businessType === "vehicle_rental";
   const [drivers, setDrivers] = useState<Driver[]>(initialDrivers);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -104,8 +106,9 @@ export function DriversClient({ initialDrivers }: { initialDrivers: Driver[] }) 
   }
 
   return (
-    <AppShell title="Drivers">
+    <AppShell title={rentalBusiness ? "People" : "Drivers"}>
       <div className="flex flex-col gap-6">
+        {rentalBusiness && <RentalSectionTabs section="people" active="drivers" />}
         <Card>
           <button
             type="button"

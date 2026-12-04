@@ -5,5 +5,6 @@ export enum PaymentMode {
   CHEQUE = 'cheque',
   ADJUSTMENT = 'adjustment',
   ONLINE = 'online',
+  CARD = 'card',
   OTHER = 'other',
 }

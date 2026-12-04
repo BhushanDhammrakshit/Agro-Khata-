@@ -30,7 +30,7 @@ export default async function DashboardPage() {
       ];
   const quickActions = isRental
     ? [
-        { href: "/trips", label: "+ Book a Trip", primary: true },
+        { href: "/trips", label: "+ Add a Trip", primary: true },
         { href: "/rental/expenses", label: "+ Record Expense", primary: false },
         { href: "/renters", label: "+ Add Renter", primary: false },
       ]

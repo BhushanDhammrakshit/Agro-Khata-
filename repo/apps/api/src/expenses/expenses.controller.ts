@@ -13,8 +13,11 @@ export class ExpensesController {
   constructor(private readonly expensesService: ExpensesService) {}
 
   @Get()
-  list(@Query('vehicleId') vehicleId?: string) {
-    return this.expensesService.list(vehicleId);
+  list(
+    @Query('vehicleId') vehicleId?: string,
+    @Query('tripId') tripId?: string,
+  ) {
+    return this.expensesService.list(vehicleId, tripId);
   }
 
   @Post()

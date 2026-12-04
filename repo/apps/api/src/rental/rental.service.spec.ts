@@ -58,10 +58,10 @@ describe('RentalService rental operations', () => {
       query: jest.fn((sql: string) => {
         if (sql.includes('SELECT id FROM drivers'))
           return Promise.resolve([{ id: driverId }]);
+        if (sql.includes('SELECT id FROM vehicles'))
+          return Promise.resolve([{ id: rentalTrip?.vehicle_id }]);
         if (
-          sql.includes(
-            'SELECT id, vehicle_id, driver_id, status FROM rental_trips',
-          )
+          sql.includes('SELECT id, driver_id FROM rental_trips')
         ) {
           return Promise.resolve(rentalTrip ? [rentalTrip] : []);
         }
@@ -69,7 +69,7 @@ describe('RentalService rental operations', () => {
           return Promise.resolve(matchingTrips);
         if (sql.includes('INSERT INTO driver_payouts'))
           return Promise.resolve([{ id: payoutId, driver_id: driverId }]);
-        if (sql.includes('INSERT INTO rental_expenses'))
+        if (sql.includes('INSERT INTO expenses'))
           return Promise.resolve([{ id: payoutId, amount: '125' }]);
         return Promise.resolve([]);
       }),
@@ -264,7 +264,6 @@ describe('RentalService rental operations', () => {
 
   it('updates rental expenses and recalculates linked trip totals', async () => {
     const dto: CreateRentalExpenseDto = {
-      expenseType: 'general',
       expenseDate: '2025-01-15',
       category: 'Fuel',
       amount: '150',
@@ -272,9 +271,9 @@ describe('RentalService rental operations', () => {
       paymentMode: 'cash',
     };
     manager.query.mockImplementation((sql: string) => {
-      if (sql.includes('SELECT * FROM rental_expenses'))
+      if (sql.includes('SELECT * FROM expenses'))
         return Promise.resolve([{ id: payoutId, trip_id: tripId }]);
-      if (sql.includes('UPDATE rental_expenses SET'))
+      if (sql.includes('UPDATE expenses SET'))
         return Promise.resolve([{ id: payoutId, trip_id: null }]);
       return Promise.resolve([]);
     });
@@ -398,10 +397,11 @@ describe('RentalService rental operations', () => {
     );
   });
 
-  it('associates a trip expense with the trip vehicle and updates its expense total', async () => {
+  it('preserves optional trip and vehicle links when creating a linked expense', async () => {
+    const vehicleId = rentalTrip?.vehicle_id;
     const expense: CreateRentalExpenseDto = {
-      expenseType: 'trip',
       tripId,
+      vehicleId,
       expenseDate: '2025-01-15',
       category: 'Fuel',
       amount: '125',
@@ -413,19 +413,65 @@ describe('RentalService rental operations', () => {
 
     expect(manager.query).toHaveBeenCalledWith(
       expect.stringContaining('UPDATE rental_trips'),
-      [tenantId, tripId, '125'],
+      [tenantId, tripId],
     );
     expect(manager.query.mock.calls.some(([sql]) =>
       sql.includes('UPDATE rental_trips') && sql.includes("paid_by='owner'"),
     )).toBe(true);
     expect(manager.query).toHaveBeenCalledWith(
-      expect.stringContaining('INSERT INTO rental_expenses'),
+      expect.stringContaining('INSERT INTO expenses'),
+      expect.arrayContaining([tenantId, 'Fuel', '125', tripId, 'owner', driverId]),
+    );
+  });
+
+  it('allows a trip-only expense without forcing a vehicle link', async () => {
+    await service.createRentalExpense({
+      tripId,
+      expenseDate: '2025-01-15',
+      category: 'Parking',
+      amount: '30',
+      paidBy: 'driver',
+      paymentMode: 'cash',
+    });
+
+    expect(manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO expenses'),
       expect.arrayContaining([
         tenantId,
-        'trip',
+        'Parking',
+        '30',
+        'cash',
+        null,
+        expect.any(String),
         tripId,
-        rentalTrip?.vehicle_id,
+        'driver',
         driverId,
+      ]),
+    );
+  });
+
+  it('allows an expense with neither optional link', async () => {
+    await service.createRentalExpense({
+      expenseDate: '2025-01-15',
+      category: 'Office',
+      amount: '20',
+      paidBy: 'owner',
+      paymentMode: 'cash',
+    });
+
+    expect(manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO expenses'),
+      expect.arrayContaining([
+        tenantId,
+        'Office',
+        '20',
+        '2025-01-15',
+        'cash',
+        null,
+        expect.any(String),
+        null,
+        'owner',
+        null,
       ]),
     );
   });
@@ -434,7 +480,6 @@ describe('RentalService rental operations', () => {
     rentalTrip = null;
     await expect(
       service.createRentalExpense({
-        expenseType: 'trip',
         tripId,
         expenseDate: '2025-01-15',
         category: 'Fuel',
@@ -444,7 +489,7 @@ describe('RentalService rental operations', () => {
       }),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(manager.query).not.toHaveBeenCalledWith(
-      expect.stringContaining('INSERT INTO rental_expenses'),
+      expect.stringContaining('INSERT INTO expenses'),
       expect.anything(),
     );
   });

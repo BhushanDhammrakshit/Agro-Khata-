@@ -71,7 +71,7 @@ export class ReportsService {
       ),
       mgr.query(
         `SELECT
-           (SELECT COALESCE(SUM(amount), 0) FROM rental_expenses
+           (SELECT COALESCE(SUM(amount), 0) FROM expenses
             WHERE tenant_id=$1
               AND expense_date >= date_trunc('month', CURRENT_DATE)
               AND expense_date < date_trunc('month', CURRENT_DATE) + interval '1 month')
@@ -249,7 +249,12 @@ export class ReportsService {
     };
   }
 
-  async getExpensesReport(from?: string, to?: string, vehicleId?: string) {
+  async getExpensesReport(
+    from?: string,
+    to?: string,
+    vehicleId?: string,
+    tripId?: string,
+  ) {
     const mgr = this.tenantContext.getManager();
     const tid = this.tenantContext.getTenantIdOrThrow();
     const params: unknown[] = [tid];
@@ -257,12 +262,14 @@ export class ReportsService {
     if (from) { params.push(from); where += ` AND e.expense_date>=$${params.length}`; }
     if (to)   { params.push(to);   where += ` AND e.expense_date<=$${params.length}`; }
     if (vehicleId) { params.push(vehicleId); where += ` AND e.vehicle_id=$${params.length}`; }
+    if (tripId) { params.push(tripId); where += ` AND e.trip_id=$${params.length}`; }
 
     const [rows, categoryTotals, vehicleTotals] = await Promise.all([
       mgr.query(
-        `SELECT e.id, e.category, e.description, e.amount, e.expense_date, e.payment_mode, e.created_at,
-                e.vehicle_id, v.vehicle_no
+        `SELECT e.id, e.category, e.description, e.notes, e.amount, e.expense_date, e.payment_mode,
+                e.paid_by, e.trip_id, t.trip_no, e.created_at, e.vehicle_id, v.vehicle_no
          FROM expenses e LEFT JOIN vehicles v ON v.id = e.vehicle_id
+         LEFT JOIN rental_trips t ON t.id=e.trip_id AND t.tenant_id=e.tenant_id
          WHERE ${where}
          ORDER BY e.expense_date DESC, e.created_at DESC`,
         params,

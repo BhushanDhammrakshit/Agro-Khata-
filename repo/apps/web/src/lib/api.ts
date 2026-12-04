@@ -305,6 +305,10 @@ export interface ExpenseReportRow {
   amount: string;
   expense_date: string;
   payment_mode: string;
+  paid_by?: "owner" | "driver" | "renter";
+  trip_id?: string;
+  trip_no?: string;
+  notes?: string;
   vehicle_id?: string;
   vehicle_no?: string;
 }
@@ -494,12 +498,13 @@ export interface DriverPayout {
 
 export interface RentalExpense {
   id: string;
-  expense_type: "trip" | "general";
   trip_id?: string;
   trip_no?: string;
   vehicle_id?: string;
   vehicle_no?: string;
+  driver_id?: string;
   driver_name?: string;
+  description?: string;
   expense_date: string;
   category: string;
   amount: string;
@@ -543,7 +548,7 @@ export interface Item {
 }
 
 export type InvoiceStatus = "draft" | "sent" | "partially_paid" | "paid" | "overdue" | "cancelled";
-export type PaymentMode = "cash" | "bank_transfer" | "upi" | "cheque" | "adjustment" | "online" | "other";
+export type PaymentMode = "cash" | "bank_transfer" | "upi" | "cheque" | "adjustment" | "online" | "card" | "other";
 
 export interface InvoiceLineItemInput {
   itemId?: string;
@@ -713,6 +718,9 @@ export interface Expense {
   expenseDate: string;
   paymentMode: PaymentMode;
   vehicleId?: string;
+  tripId?: string;
+  paidBy?: "owner" | "driver" | "renter";
+  notes?: string;
   createdAt: string;
 }
 
@@ -915,13 +923,19 @@ export const api = {
     request<PaySupplierResult>("/purchase-invoices/pay-supplier", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/purchase-invoices", "/reports/dashboard", "/reports/purchase-payments", "/parties")),
 
   // Expenses
-  listExpenses: (vehicleId?: string) => cachedRequest<Expense[]>(`/expenses${vehicleId ? `?vehicleId=${vehicleId}` : ""}`, LIST_TTL),
+  listExpenses: (vehicleId?: string, tripId?: string) => {
+    const params = new URLSearchParams();
+    if (vehicleId) params.set("vehicleId", vehicleId);
+    if (tripId) params.set("tripId", tripId);
+    const query = params.toString();
+    return cachedRequest<Expense[]>(`/expenses${query ? `?${query}` : ""}`, LIST_TTL);
+  },
   createExpense: (dto: { category: string; description?: string; amount: number; expenseDate: string; paymentMode: PaymentMode; vehicleId?: string }) =>
-    request<Expense>("/expenses", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/expenses", "/reports/dashboard")),
+    request<Expense>("/expenses", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/expenses", "/rental-expenses", "/reports/dashboard")),
   updateExpense: (id: string, dto: { category: string; description?: string; amount: number; expenseDate: string; paymentMode: PaymentMode; vehicleId?: string }) =>
-    request<Expense>(`/expenses/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/expenses", "/reports/dashboard")),
+    request<Expense>(`/expenses/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/expenses", "/rental-expenses", "/reports/dashboard")),
   deleteExpense: (id: string) =>
-    request<{ id: string }>(`/expenses/${id}`, { method: "DELETE" }).finally(() => invalidate("/expenses", "/reports/dashboard")),
+    request<{ id: string }>(`/expenses/${id}`, { method: "DELETE" }).finally(() => invalidate("/expenses", "/rental-expenses", "/reports/dashboard")),
 
   // Transactions (standalone, freeform payer/payee ledger)
   listTransactions: (page = 1) =>
@@ -999,10 +1013,18 @@ export const api = {
     request<{ id: string }>(`/maintenance/${id}`, { method: "DELETE" }).finally(() => invalidate("/maintenance", "/vehicles")),
   updateRentalMaintenanceStatus: (id: string, status: "in_progress" | "completed") =>
     request<RentalMaintenance>(`/maintenance/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }).finally(() => invalidate("/maintenance", "/vehicles")),
-  listRentalExpenses: () => cachedRentalRecords<RentalExpense>("expenses", "/rental-expenses", LIST_TTL),
-  createRentalExpense: (dto: { expenseType: "trip" | "general"; tripId?: string; vehicleId?: string; expenseDate: string; category: string; amount: string; paidBy: "owner" | "driver" | "renter"; paymentMode: string; notes?: string }) =>
+  listRentalExpenses: (filters?: { vehicleId?: string; tripId?: string }) => {
+    if (filters?.vehicleId || filters?.tripId) {
+      const params = new URLSearchParams();
+      if (filters.vehicleId) params.set("vehicleId", filters.vehicleId);
+      if (filters.tripId) params.set("tripId", filters.tripId);
+      return request<RentalExpense[]>(`/rental-expenses?${params.toString()}`);
+    }
+    return cachedRentalRecords<RentalExpense>("expenses", "/rental-expenses", LIST_TTL);
+  },
+  createRentalExpense: (dto: { tripId?: string; vehicleId?: string; expenseDate: string; category: string; amount: string; paidBy: "owner" | "driver" | "renter"; paymentMode: string; notes?: string }) =>
     request<RentalExpense>("/rental-expenses", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/rental-expenses", "/trips")),
-  updateRentalExpense: (id: string, dto: { expenseType: "trip" | "general"; tripId?: string; vehicleId?: string; expenseDate: string; category: string; amount: string; paidBy: "owner" | "driver" | "renter"; paymentMode: string; notes?: string }) =>
+  updateRentalExpense: (id: string, dto: { tripId?: string; vehicleId?: string; expenseDate: string; category: string; amount: string; paidBy: "owner" | "driver" | "renter"; paymentMode: string; notes?: string }) =>
     request<RentalExpense>(`/rental-expenses/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/rental-expenses", "/trips")),
   deleteRentalExpense: (id: string) =>
     request<{ id: string }>(`/rental-expenses/${id}`, { method: "DELETE" }).finally(() => invalidate("/rental-expenses", "/trips")),
@@ -1043,7 +1065,7 @@ export const api = {
     request<ReportInvoiceRow[]>(`/reports/outstanding?type=${type}`),
   getProfitLoss: (params?: { from?: string; to?: string }) =>
     request<ProfitLoss>(`/reports/profit-loss${params ? "?" + new URLSearchParams(params as Record<string,string>).toString() : ""}`),
-  getExpensesReport: (params?: { from?: string; to?: string; vehicleId?: string }) =>
+  getExpensesReport: (params?: { from?: string; to?: string; vehicleId?: string; tripId?: string }) =>
     request<{ rows: ExpenseReportRow[]; categoryTotals: { category: string; total: string }[]; vehicleTotals: { vehicle_id: string; vehicle_no: string; total: string }[] }>(
       `/reports/expenses${params ? "?" + new URLSearchParams(params as Record<string,string>).toString() : ""}`,
     ),

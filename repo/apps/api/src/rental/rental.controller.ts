@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -139,8 +140,11 @@ export class RentalController {
   }
 
   @Get('rental-expenses')
-  listRentalExpenses() {
-    return this.rentalService.listRentalExpenses();
+  listRentalExpenses(
+    @Query('vehicleId') vehicleId?: string,
+    @Query('tripId') tripId?: string,
+  ) {
+    return this.rentalService.listRentalExpenses(vehicleId, tripId);
   }
 
   @Post('rental-expenses')

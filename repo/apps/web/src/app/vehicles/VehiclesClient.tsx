@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { api, ApiError, Expense, PaymentMode, Vehicle, VehicleDocument } from "@/lib/api";
+import { api, ApiError, Expense, PaymentMode, Vehicle } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
+import { RentalSectionTabs } from "@/components/RentalSectionTabs";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -32,6 +33,7 @@ function VehicleExpensesPanel({ vehicleId }: { vehicleId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(emptyExpenseForm);
+  const [formOpen, setFormOpen] = useState(false);
   const loaded = useRef(false);
   const [deleteTarget, setDeleteTarget] = useState<Expense | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -88,7 +90,17 @@ function VehicleExpensesPanel({ vehicleId }: { vehicleId: string }) {
   }
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Add Vehicle Expense</p>
+      <button
+        type="button"
+        aria-expanded={formOpen}
+        onClick={() => setFormOpen((open) => !open)}
+        className="flex w-full items-center justify-between text-left text-xs font-semibold uppercase tracking-wide text-slate-500 sm:cursor-default"
+      >
+        <span>Add Vehicle Expense</span>
+        <svg className={`h-4 w-4 text-emerald-600 transition-transform sm:hidden ${formOpen ? "rotate-45" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path strokeLinecap="round" d="M12 5v14M5 12h14" /></svg>
+      </button>
+      <div className={`grid overflow-hidden transition-[grid-template-rows] duration-[375ms] ease-in-out sm:grid-rows-[1fr] ${formOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+      <div className="min-h-0">
       <form onSubmit={handleSubmit} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <CustomSelect
           value={form.category}
@@ -121,10 +133,29 @@ function VehicleExpensesPanel({ vehicleId }: { vehicleId: string }) {
           <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Add Expense"}</Button>
         </div>
       </form>
+      </div>
+      </div>
 
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
 
-      <div className="mt-4 overflow-x-auto">
+      <div className="mt-4 space-y-3 sm:hidden">
+        {loading && <p className="text-sm text-slate-500">Loading…</p>}
+        {!loading && expenses.length === 0 && <p className="text-sm text-slate-500">No expenses logged for this vehicle yet.</p>}
+        {expenses.map((expense) => (
+          <article key={expense.id} className="rounded-lg border border-slate-200 bg-white p-3">
+            <div className="flex items-start justify-between gap-3">
+              <div><p className="text-xs text-slate-500">{expense.expenseDate.slice(0, 10)}</p><p className="mt-0.5 font-semibold text-slate-900">{expense.category}</p></div>
+              <p className="shrink-0 font-semibold text-slate-900">{formatINR(expense.amount)}</p>
+            </div>
+            <p className="mt-2 break-words text-sm text-slate-600">{expense.description ?? "—"}</p>
+            <div className="mt-3 flex items-center justify-between gap-3 border-t border-slate-100 pt-2">
+              <span className="text-xs capitalize text-slate-500">{expense.paymentMode.replace(/_/g, " ")}</span>
+              <button type="button" onClick={() => setDeleteTarget(expense)} className="text-sm font-medium text-red-600 hover:underline">Delete</button>
+            </div>
+          </article>
+        ))}
+      </div>
+      <div className="mt-4 hidden overflow-x-auto sm:block">
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr>
@@ -177,79 +208,62 @@ function VehicleExpensesPanel({ vehicleId }: { vehicleId: string }) {
   );
 }
 
-function VehicleDocumentsPanel({ vehicleId }: { vehicleId: string }) {
-  const [documents, setDocuments] = useState<VehicleDocument[]>([]);
-  const [documentType, setDocumentType] = useState("RC");
-  const [documentNumber, setDocumentNumber] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+function RentalVehicleExpensesPanel({ vehicleId }: { vehicleId: string }) {
+  const [expenses, setExpenses] = useState<Awaited<ReturnType<typeof api.listRentalExpenses>>>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   React.useEffect(() => {
-    api.listVehicleDocuments(vehicleId)
-      .then(setDocuments)
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load vehicle documents."))
+    api.listRentalExpenses({ vehicleId })
+      .then(setExpenses)
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load vehicle expenses."))
       .finally(() => setLoading(false));
   }, [vehicleId]);
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!file) return;
-    if (file.size > 3_500_000) {
-      setError("Choose a file smaller than 3.5 MB.");
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      const fileData = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read the file."));
-        reader.onerror = () => reject(new Error("Could not read the file."));
-        reader.readAsDataURL(file);
-      });
-      await api.createVehicleDocument(vehicleId, {
-        documentType,
-        documentNumber: documentNumber || undefined,
-        fileName: file.name,
-        fileData,
-      });
-      setFile(null);
-      setDocumentNumber("");
-      setDocuments(await api.listVehicleDocuments(vehicleId));
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Failed to save document.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   return (
     <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Vehicle documents</h3>
-      <p className="mt-1 text-xs text-slate-500">Files are stored with this business and are not automatically expired or deleted.</p>
-      <form onSubmit={submit} className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <select value={documentType} onChange={(e) => setDocumentType(e.target.value)} className={inputClass}>
-          {["RC", "Insurance", "PUC", "Permit", "Fitness", "Other"].map((kind) => <option key={kind}>{kind}</option>)}
-        </select>
-        <input value={documentNumber} onChange={(e) => setDocumentNumber(e.target.value)} placeholder="Document number (optional)" className={inputClass} />
-        <input required type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={inputClass} />
-        <Button type="submit" disabled={!file || saving}>{saving ? "Saving…" : "Save document"}</Button>
-      </form>
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Vehicle expense history</h3>
       {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
-      {loading ? <p className="mt-3 text-sm text-slate-500">Loading documents…</p> : documents.length === 0
-        ? <p className="mt-3 text-sm text-slate-500">No documents saved yet.</p>
-        : <ul className="mt-3 divide-y divide-slate-100">
-          {documents.map((doc) => (
-            <li key={doc.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-              <span>{doc.document_type}{doc.document_number ? ` · ${doc.document_number}` : ""}</span>
-              <a href={doc.file_url} download={doc.file_name ?? "vehicle-document"} className="text-emerald-700 hover:underline">
-                {doc.file_name ?? "Download"}
-              </a>
-            </li>
+      {loading ? <p className="mt-3 text-sm text-slate-500">Loading expenses…</p> : (
+        <>
+        <div className="mt-3 space-y-3 sm:hidden">
+          {expenses.map((expense) => (
+            <article key={expense.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div><p className="text-xs text-slate-500">{expense.expense_date.slice(0, 10)}</p><p className="mt-0.5 font-semibold text-slate-900">{expense.category}</p></div>
+                <p className="shrink-0 font-semibold text-slate-900">{formatINR(expense.amount)}</p>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                <div><p className="text-xs text-slate-500">Trip</p><p className="mt-1 text-slate-700">{expense.trip_no ?? "—"}</p></div>
+                <div><p className="text-xs text-slate-500">Paid by</p><p className="mt-1 capitalize text-slate-700">{expense.paid_by === "owner" ? "Business" : expense.paid_by}</p></div>
+                <div className="col-span-2"><p className="text-xs text-slate-500">Payment method</p><p className="mt-1 capitalize text-slate-700">{expense.payment_mode.replace(/_/g, " ")}</p></div>
+              </div>
+            </article>
           ))}
-        </ul>}
+          {!expenses.length && <p className="text-sm text-slate-500">No expenses linked to this vehicle.</p>}
+        </div>
+        <div className="mt-3 hidden overflow-x-auto sm:block">
+          <table className="w-full border-collapse text-sm">
+            <thead><tr>
+              {["Date", "Category", "Trip", "Paid by", "Payment method", "Amount"].map((heading) => <th key={heading} className={thClass}>{heading}</th>)}
+            </tr></thead>
+            <tbody>
+              {expenses.map((expense) => (
+                <tr key={expense.id}>
+                  <td className={tdClass}>{expense.expense_date.slice(0, 10)}</td>
+                  <td className={tdClass}>{expense.category}</td>
+                  <td className={tdClass}>{expense.trip_no ?? "—"}</td>
+                  <td className={tdClass}>{expense.paid_by === "owner" ? "Business" : expense.paid_by}</td>
+                  <td className={tdClass}>{expense.payment_mode}</td>
+                  <td className={tdClass}>{formatINR(expense.amount)}</td>
+                </tr>
+              ))}
+              {!expenses.length && <tr><td className={tdClass} colSpan={6}>No expenses linked to this vehicle.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        </>
+      )}
     </div>
   );
 }
@@ -344,7 +358,7 @@ export function VehiclesClient({ initialVehicles }: { initialVehicles: Vehicle[]
   function menuItems(vehicle: Vehicle): ActionsMenuItem[] {
     return [
       { key: "edit", label: "Edit", icon: EditIcon, onClick: () => beginEdit(vehicle) },
-      { key: "expenses", label: expandedVehicleId === vehicle.id ? "Hide details" : rentalBusiness ? "Documents" : "Expenses", icon: ListIcon, onClick: () => toggleExpenses(vehicle.id) },
+      { key: "expenses", label: expandedVehicleId === vehicle.id ? "Hide details" : rentalBusiness ? "Details" : "Expenses", icon: ListIcon, onClick: () => toggleExpenses(vehicle.id) },
       vehicle.isActive
         ? { key: "deactivate", label: vehicle.canDelete ? "Delete" : "Deactivate", icon: DeleteIcon, tone: "danger", onClick: () => setDeleteTarget(vehicle) }
         : { key: "reactivate", label: "Reactivate", icon: RestoreIcon, onClick: () => handleReactivate(vehicle) },
@@ -352,8 +366,9 @@ export function VehiclesClient({ initialVehicles }: { initialVehicles: Vehicle[]
   }
 
   return (
-    <AppShell title="Vehicles">
+    <AppShell title={rentalBusiness ? "Fleet" : "Vehicles"}>
       <div className="flex flex-col gap-6">
+        {rentalBusiness && <RentalSectionTabs section="fleet" active="vehicles" />}
         <Card>
           <button
             type="button"
@@ -421,12 +436,12 @@ export function VehiclesClient({ initialVehicles }: { initialVehicles: Vehicle[]
                 </div>
               </div>
               <button type="button" onClick={() => toggleExpenses(vehicle.id)} className="mt-4 text-xs font-medium text-emerald-700 hover:underline">
-                {expandedVehicleId === vehicle.id ? "Hide expenses" : "View expenses"}
+                {expandedVehicleId === vehicle.id ? "Hide details" : rentalBusiness ? "View details" : "View expenses"}
               </button>
               {expandedVehicleId === vehicle.id && (
                 <div className="mt-3">
                   {rentalBusiness
-                    ? <VehicleDocumentsPanel vehicleId={vehicle.id} />
+                  ? <RentalVehicleExpensesPanel vehicleId={vehicle.id} />
                     : <VehicleExpensesPanel vehicleId={vehicle.id} />}
                 </div>
               )}
@@ -465,7 +480,7 @@ export function VehiclesClient({ initialVehicles }: { initialVehicles: Vehicle[]
                     <tr>
                       <td colSpan={5} className="bg-slate-50 p-4">
                         {rentalBusiness
-                          ? <VehicleDocumentsPanel vehicleId={v.id} />
+                          ? <RentalVehicleExpensesPanel vehicleId={v.id} />
                           : <VehicleExpensesPanel vehicleId={v.id} />}
                       </td>
                     </tr>

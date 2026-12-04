@@ -25,6 +25,7 @@ import {
   Vehicle,
 } from "@/lib/api";
 import { EXPENSE_CATEGORIES } from "@/lib/expense-categories";
+import { RentalSectionTabs } from "@/components/RentalSectionTabs";
 
 type Resource = "renters" | "trips" | "maintenance" | "expenses" | "driver-payouts";
 type Field = { key: string; label: string; type?: string; options?: [string, string][]; required?: boolean; multiple?: boolean };
@@ -118,7 +119,7 @@ function SearchableSelect({
 
 const configs: Record<Resource, { title: string; fields: Field[] }> = {
   renters: {
-    title: "Renters",
+    title: "People",
     fields: [
       { key: "name", label: "Renter name", required: true },
       { key: "phone", label: "Phone" },
@@ -146,7 +147,7 @@ const configs: Record<Resource, { title: string; fields: Field[] }> = {
     ],
   },
   maintenance: {
-    title: "Maintenance",
+    title: "Fleet",
     fields: [
       { key: "vehicleId", label: "Vehicle", options: [], required: true },
       { key: "maintenanceType", label: "Type", options: [["service", "Service"], ["repair", "Repair"], ["tyres", "Tyres"], ["battery", "Battery"], ["other", "Other"]] },
@@ -158,7 +159,7 @@ const configs: Record<Resource, { title: string; fields: Field[] }> = {
     ],
   },
   "driver-payouts": {
-    title: "Driver Payouts",
+    title: "Money",
     fields: [
       { key: "driverId", label: "Driver", options: [], required: true },
       { key: "periodFrom", label: "Period from", type: "date", required: true },
@@ -173,16 +174,15 @@ const configs: Record<Resource, { title: string; fields: Field[] }> = {
     ],
   },
   expenses: {
-    title: "Expenses & Maintenance",
+    title: "Money",
     fields: [
-      { key: "expenseType", label: "Expense type", options: [["general", "General"], ["trip", "Trip expense"]] },
       { key: "tripId", label: "Trip", options: [] },
       { key: "vehicleId", label: "Vehicle", options: [] },
       { key: "expenseDate", label: "Date", type: "date", required: true },
       { key: "category", label: "Category", required: true, options: EXPENSE_CATEGORIES.map((category) => [category, category]) as [string, string][] },
       { key: "amount", label: "Amount (₹)", type: "number", required: true },
       { key: "paidBy", label: "Paid by", options: [["owner", "Business"], ["driver", "Driver"], ["renter", "Renter"]] },
-      { key: "paymentMode", label: "Payment mode", options: [["cash", "Cash"], ["upi", "UPI"], ["bank_transfer", "Bank transfer"], ["card", "Card"], ["other", "Other"]] },
+      { key: "paymentMode", label: "Payment method", options: [["cash", "Cash"], ["upi", "UPI"], ["bank_transfer", "Bank transfer"], ["card", "Card"], ["other", "Other"]] },
       { key: "notes", label: "Notes" },
     ],
   },
@@ -193,7 +193,7 @@ const initialForm: Record<Resource, Record<string, string>> = {
   trips: { renterId: "", vehicleId: "", driverId: "", selfDrive: "", pickupLocation: "", destination: "", startsAt: "", expectedEndAt: "", finalAmount: "0", paymentDate: todayIso(), paymentMode: "other", securityDeposit: "0", notes: "" },
   maintenance: { vehicleId: "", maintenanceType: "service", maintenanceDate: "", cost: "", description: "", nextServiceDate: "", status: "completed" },
   "driver-payouts": { driverId: "", tripIds: "", periodFrom: "", periodTo: "", basePay: "0", tripAllowances: "0", advancesDeducted: "0", netPaid: "", paymentDate: "", paymentMode: "cash" },
-  expenses: { expenseType: "general", tripId: "", vehicleId: "", expenseDate: "", category: "", amount: "", paidBy: "owner", paymentMode: "cash", notes: "" },
+  expenses: { tripId: "", vehicleId: "", expenseDate: "", category: "", amount: "", paidBy: "owner", paymentMode: "cash", notes: "" },
 };
 
 const initialNewTripForm = {
@@ -221,8 +221,7 @@ function formatAmount(value?: string) {
 }
 
 export function RentalResourceClient({ resource }: { resource: Resource }) {
-  const [expenseSection, setExpenseSection] = useState<"expenses" | "maintenance">("expenses");
-  const formResource = resource === "expenses" && expenseSection === "maintenance" ? "maintenance" : resource;
+  const formResource = resource;
   const { title } = configs[resource];
   const [form, setForm] = useState(initialForm[resource]);
   const [renters, setRenters] = useState<RentalRenter[]>([]);
@@ -236,12 +235,14 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showTripForm, setShowTripForm] = useState(false);
+  const [resourceFormOpen, setResourceFormOpen] = useState(false);
   const [editingTripId, setEditingTripId] = useState<string | null>(null);
   const [editingRecord, setEditingRecord] = useState<{ resource: Resource; id: string } | null>(null);
   const [recordToDelete, setRecordToDelete] = useState<{ resource: Resource; id: string; label: string } | null>(null);
   const [deleteSaving, setDeleteSaving] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [tripToDelete, setTripToDelete] = useState<RentalTrip | null>(null);
+  const [expandedTripExpenses, setExpandedTripExpenses] = useState<string | null>(null);
   const [deleteTripSaving, setDeleteTripSaving] = useState(false);
   const [deleteTripError, setDeleteTripError] = useState<string | null>(null);
   const [quickCreate, setQuickCreate] = useState<QuickCreateEntity | null>(null);
@@ -301,6 +302,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
         restore<Vehicle>("vehicles", (records) => setVehicles(records.filter((record) => record.isActive)));
         restore<Driver>("drivers", (records) => setDrivers(records.filter((record) => record.isActive)));
         restore<RentalTrip>("trips", setTrips);
+        restore<RentalExpense>("expenses", setExpenses);
       }
       if (resource === "maintenance" || resource === "expenses") {
         restore<RentalRenter>("renters", setRenters);
@@ -318,11 +320,18 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
       if (restoredCache) setLoading(false);
       if (resource === "renters") setRenters(await api.listRenters());
       if (resource === "trips") {
-        const [r, v, d, t] = await Promise.all([api.listRenters(), api.listVehicles(), api.listDrivers(), api.listRentalTrips()]);
+        const [r, v, d, t, e] = await Promise.all([
+          api.listRenters(),
+          api.listVehicles(),
+          api.listDrivers(),
+          api.listRentalTrips(),
+          api.listRentalExpenses(),
+        ]);
         setRenters(r);
         setVehicles(v.filter((x) => x.isActive));
         setDrivers(d.filter((x) => x.isActive));
         setTrips(t);
+        setExpenses(e);
       }
       if (resource === "maintenance" || resource === "expenses") {
         const [r, v, d, m, t, e] = await Promise.all([
@@ -423,6 +432,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
       doNotRent: String(renter.do_not_rent),
     });
     setEditingRecord({ resource: "renters", id: renter.id });
+    setResourceFormOpen(true);
   }
 
   function beginEditMaintenance(record: RentalMaintenance) {
@@ -436,11 +446,11 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
       status: record.status,
     });
     setEditingRecord({ resource: "maintenance", id: record.id });
+    setResourceFormOpen(true);
   }
 
   function beginEditExpense(expense: RentalExpense) {
     setForm({
-      expenseType: expense.expense_type,
       tripId: expense.trip_id ?? "",
       vehicleId: expense.vehicle_id ?? "",
       expenseDate: expense.expense_date.slice(0, 10),
@@ -448,9 +458,10 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
       amount: expense.amount,
       paidBy: expense.paid_by,
       paymentMode: expense.payment_mode,
-      notes: expense.notes ?? "",
+      notes: expense.notes ?? expense.description ?? "",
     });
     setEditingRecord({ resource: "expenses", id: expense.id });
+    setResourceFormOpen(true);
   }
 
   function beginEditPayout(payout: DriverPayout) {
@@ -467,12 +478,14 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
       paymentMode: payout.payment_mode,
     });
     setEditingRecord({ resource: "driver-payouts", id: payout.id });
+    setResourceFormOpen(true);
   }
 
   function cancelEditRecord() {
     setEditingRecord(null);
     setForm(initialForm[formResource]);
     setError(null);
+    setResourceFormOpen(false);
   }
 
   function requestDeleteRecord(targetResource: Resource, id: string, label: string) {
@@ -633,7 +646,6 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
         notes: newTripForm.notes || undefined,
       });
       setTrips((current) => [...current.filter((item) => item.id !== trip.id), trip]);
-      set("expenseType", "trip");
       set("tripId", trip.id);
       set("vehicleId", newTripForm.vehicleId);
       setCreateTripOpen(false);
@@ -654,15 +666,13 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
           if (targetResource === "expenses" && field.key === "tripId") {
             return (
               <div key={field.key} className="block text-sm font-medium text-slate-700">
-                <label htmlFor="expense-trip-picker" className="mb-1.5 block">{field.label}{form.expenseType === "trip" ? " *" : ""}</label>
+                <label htmlFor="expense-trip-picker" className="mb-1.5 block">{field.label}</label>
                 <div className="flex items-start gap-2">
                   <SearchableSelect
                     id="expense-trip-picker"
                     value={form.tripId}
                     options={optionsFor(field, targetResource)}
                     placeholder="Search trips by number, renter, or vehicle…"
-                    disabled={form.expenseType !== "trip"}
-                    required={form.expenseType === "trip"}
                     onChange={(value) => set("tripId", value)}
                   />
                   <button
@@ -808,10 +818,8 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
               {field.options ? (
               <select
                 required={field.required
-                  || (targetResource === "trips" && field.key === "driverId" && form.selfDrive !== "true")
-                  || (targetResource === "expenses" && field.key === "tripId" && form.expenseType === "trip")}
-                disabled={(targetResource === "trips" && field.key === "driverId" && form.selfDrive === "true")
-                  || (targetResource === "expenses" && field.key === "tripId" && form.expenseType !== "trip")}
+                  || (targetResource === "trips" && field.key === "driverId" && form.selfDrive !== "true")}
+                disabled={targetResource === "trips" && field.key === "driverId" && form.selfDrive === "true"}
                 multiple={field.multiple}
                 value={field.multiple ? (form[field.key] || "").split(",").filter(Boolean) : form[field.key]}
                 onChange={(e) => {
@@ -859,10 +867,6 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (formResource === "expenses" && form.expenseType === "trip" && !form.tripId) {
-      setError("Select a trip or create one before saving this expense.");
-      return;
-    }
     if (formResource === "trips") {
       if (!form.renterId) {
         setError("Select a renter before saving the trip.");
@@ -933,8 +937,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
         else await api.createRentalMaintenance(maintenanceDto);
       } else if (formResource === "expenses") {
         const expenseDto = {
-          expenseType: form.expenseType as "trip" | "general",
-          tripId: form.expenseType === "trip" ? form.tripId : undefined,
+          tripId: form.tripId || undefined,
           vehicleId: form.vehicleId || undefined,
           expenseDate: form.expenseDate,
           category: form.category,
@@ -964,6 +967,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
       setForm(initialForm[formResource]);
       setEditingRecord(null);
       setEditingTripId(null);
+      setResourceFormOpen(false);
       if (resource === "trips") setShowTripForm(false);
       setAddingCategory(false);
       setCategoryDraft("");
@@ -1043,24 +1047,16 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
   return (
     <AppShell title={title}>
       <div className="flex flex-col gap-5">
-        {resource === "expenses" && (
-          <div className="flex gap-2 border-b border-slate-200">
-            {(["expenses", "maintenance"] as const).map((section) => (
-              <button key={section} type="button" onClick={() => {
-                setExpenseSection(section);
-                setEditingRecord(null);
-                setForm(initialForm[section]);
-              }} className={`border-b-2 px-3 py-2 text-sm font-medium ${expenseSection === section ? "border-emerald-600 text-emerald-700" : "border-transparent text-slate-500"}`}>
-                {section === "expenses" ? "Expenses" : "Maintenance"}
-              </button>
-            ))}
-          </div>
-        )}
+        {resource === "renters" && <RentalSectionTabs section="people" active="renters" />}
+        {resource === "maintenance" && <RentalSectionTabs section="fleet" active="maintenance" />}
+        {resource === "expenses" && <RentalSectionTabs section="money" active="expenses" />}
+        {resource === "driver-payouts" && <RentalSectionTabs section="money" active="payouts" />}
         {resource === "trips" && !showTripForm && !editingTripId && (
           <div className="flex justify-end">
             <Button type="button" onClick={() => {
               setForm(initialForm.trips);
               setError(null);
+              setResourceFormOpen(true);
               setShowTripForm(true);
             }}>
               Add Trip
@@ -1068,9 +1064,19 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
           </div>
         )}
         {(!editingTripId && (resource !== "trips" || showTripForm || Boolean(editingRecord))) && <Card>
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
-            {editingRecord ? "Edit" : "Add"} {formResource === "driver-payouts" ? "Payout" : formResource === "expenses" ? "Expense" : formResource === "maintenance" ? "Record" : formResource === "trips" ? "Trip" : "Renter"}
-          </h2>
+          <button
+            type="button"
+            aria-expanded={resourceFormOpen}
+            onClick={() => setResourceFormOpen((open) => !open)}
+            className="flex w-full items-center justify-between text-left text-sm font-semibold uppercase tracking-wide text-slate-500 sm:cursor-default"
+          >
+            <span>
+              {editingRecord ? "Edit" : "Add"} {formResource === "driver-payouts" ? "Payout" : formResource === "expenses" ? "Expense" : formResource === "maintenance" ? "Record" : formResource === "trips" ? "Trip" : "Renter"}
+            </span>
+            <svg className={`h-4 w-4 text-emerald-600 transition-transform sm:hidden ${resourceFormOpen ? "rotate-45" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path strokeLinecap="round" d="M12 5v14M5 12h14" /></svg>
+          </button>
+          <div className={`grid overflow-hidden transition-[grid-template-rows] duration-[375ms] ease-in-out sm:grid-rows-[1fr] ${resourceFormOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+          <div className="min-h-0">
           <form onSubmit={submit} className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {renderResourceFields(formResource)}
             <div className="flex items-end justify-end gap-2">
@@ -1082,11 +1088,165 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
               <Button type="submit" disabled={saving}>{saving ? "Saving…" : editingRecord ? "Save changes" : "Save"}</Button>
             </div>
           </form>
+          </div>
+          </div>
         </Card>}
 
         {error && !editingTripId && <p role="alert" className="text-sm text-red-600">{error}</p>}
         {loading ? <p className="text-sm text-slate-500">Loading…</p> : (
-          <div className={tableWrapClass}>
+          <>
+          <div className="space-y-3 sm:hidden">
+            {resource === "renters" && renters.map((renter) => (
+              <article key={renter.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-slate-400">Renter</p>
+                    <p className="mt-0.5 truncate text-lg font-semibold text-slate-900">{renter.name}</p>
+                  </div>
+                  <Badge tone={renter.do_not_rent ? "red" : "green"}>{renter.do_not_rent ? "Do not rent" : "Allowed"}</Badge>
+                </div>
+                <div className="mt-4 grid grid-cols-2 gap-4">
+                  <div><p className="text-xs font-medium text-slate-400">Phone</p><p className="mt-1 break-words text-sm font-medium text-slate-700">{renter.phone ?? "—"}</p></div>
+                  <div><p className="text-xs font-medium text-slate-400">Trips</p><p className="mt-1 text-sm font-medium text-slate-700">{renter.total_trips}</p></div>
+                  <div className="col-span-2"><p className="text-xs font-medium text-slate-400">Balance due</p><p className="mt-1 text-sm font-semibold text-slate-900">{formatAmount(renter.outstanding_balance)}</p></div>
+                </div>
+                <div className="mt-4 flex gap-4 border-t border-slate-100 pt-3 text-sm">
+                  <button type="button" className="font-medium text-slate-700 hover:underline" onClick={() => beginEditRenter(renter)}>Edit</button>
+                  <button type="button" className="font-medium text-red-700 hover:underline" onClick={() => requestDeleteRecord("renters", renter.id, renter.name)}>Delete</button>
+                </div>
+              </article>
+            ))}
+            {resource === "renters" && !renters.length && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No renters yet.</p>}
+
+            {resource === "trips" && trips.map((trip) => {
+              const tripExpenses = expenses.filter((expense) => expense.trip_id === trip.id);
+              return (
+                <article key={trip.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-slate-400">Trip</p>
+                      <p className="mt-0.5 truncate text-lg font-semibold text-slate-900">{trip.trip_no}</p>
+                    </div>
+                    <Badge tone={trip.status === "completed" ? "green" : trip.status === "cancelled" ? "red" : "slate"}>{trip.status}</Badge>
+                  </div>
+                  <div className="mt-4 grid grid-cols-2 gap-4">
+                    <div><p className="text-xs font-medium text-slate-400">Renter</p><p className="mt-1 text-sm font-medium text-slate-700">{trip.renter_name}</p></div>
+                    <div><p className="text-xs font-medium text-slate-400">Vehicle</p><p className="mt-1 text-sm font-medium text-slate-700">{trip.vehicle_no}</p></div>
+                    <div className="col-span-2"><p className="text-xs font-medium text-slate-400">Dates</p><p className="mt-1 text-sm font-medium text-slate-700">{new Date(trip.starts_at).toLocaleDateString("en-IN")} – {new Date(trip.expected_end_at).toLocaleDateString("en-IN")}</p></div>
+                    <div className="col-span-2"><p className="text-xs font-medium text-slate-400">Net payment</p><p className="mt-1 text-sm font-semibold text-slate-900">{formatAmount(trip.net_profit)}</p></div>
+                  </div>
+                  <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 border-t border-slate-100 pt-3 text-sm">
+                    <button type="button" className="font-medium text-emerald-700 hover:underline" onClick={() => setExpandedTripExpenses((current) => current === trip.id ? null : trip.id)}>
+                      {expandedTripExpenses === trip.id ? "Hide expenses" : "Expenses"}
+                    </button>
+                    <button type="button" className="font-medium text-emerald-700 hover:underline" onClick={() => void openTripPayments(trip)}>Payments</button>
+                    {(trip.status === "booked" || trip.status === "ongoing" || trip.status === "completed") && <button type="button" className="font-medium text-slate-700 hover:underline" onClick={() => beginEditTrip(trip)}>Edit</button>}
+                    {trip.status === "booked" && <button type="button" className="font-medium text-emerald-700 hover:underline" onClick={() => updateTrip(trip, "ongoing")}>Start</button>}
+                    {trip.status === "ongoing" && <button type="button" className="font-medium text-emerald-700 hover:underline" onClick={() => updateTrip(trip, "completed")}>Complete</button>}
+                    <button type="button" className="font-medium text-red-700 hover:underline" onClick={() => requestDeleteTrip(trip)}>Delete</button>
+                  </div>
+                  {expandedTripExpenses === trip.id && (
+                    <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Expenses linked to {trip.trip_no}</p>
+                      {tripExpenses.map((expense) => (
+                        <div key={expense.id} className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                          <div className="flex justify-between gap-3">
+                            <span className="font-medium text-slate-800">{expense.category}</span>
+                            <span className="shrink-0 font-semibold text-slate-900">{formatAmount(expense.amount)}</span>
+                          </div>
+                          <p className="mt-1 text-xs text-slate-500">{expense.expense_date.slice(0, 10)} · {expense.vehicle_no ?? "No vehicle"}</p>
+                          <p className="mt-1 text-xs text-slate-600">{expense.paid_by === "owner" ? "Business" : expense.paid_by} · {expense.payment_mode.replace(/_/g, " ")}</p>
+                          {(expense.notes ?? expense.description) && <p className="mt-1 break-words text-sm text-slate-600">{expense.notes ?? expense.description}</p>}
+                        </div>
+                      ))}
+                      {!tripExpenses.length && <p className="text-sm text-slate-500">No expenses linked to this trip.</p>}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+            {resource === "trips" && !trips.length && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No trips yet.</p>}
+
+            {resource === "expenses" && expenses.map((expense) => (
+              <article key={expense.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-slate-400">{expense.expense_date.slice(0, 10)}</p>
+                    <p className="mt-0.5 truncate text-lg font-semibold text-slate-900">{expense.category}</p>
+                  </div>
+                  <p className="shrink-0 text-lg font-semibold text-slate-900">{formatAmount(expense.amount)}</p>
+                </div>
+                <div className="mt-4 grid grid-cols-2 gap-4">
+                  <div><p className="text-xs font-medium text-slate-400">Trip</p><p className="mt-1 text-sm font-medium text-slate-700">{expense.trip_no ?? "—"}</p></div>
+                  <div><p className="text-xs font-medium text-slate-400">Vehicle</p><p className="mt-1 text-sm font-medium text-slate-700">{expense.vehicle_no ?? "—"}</p></div>
+                  <div><p className="text-xs font-medium text-slate-400">Paid by</p><p className="mt-1 text-sm font-medium capitalize text-slate-700">{expense.paid_by === "owner" ? "Business" : expense.paid_by}</p></div>
+                  <div><p className="text-xs font-medium text-slate-400">Payment method</p><p className="mt-1 text-sm font-medium capitalize text-slate-700">{expense.payment_mode.replace(/_/g, " ")}</p></div>
+                  <div className="col-span-2"><p className="text-xs font-medium text-slate-400">Notes</p><p className="mt-1 break-words text-sm text-slate-700">{expense.notes ?? expense.description ?? "—"}</p></div>
+                </div>
+                <div className="mt-4 flex gap-4 border-t border-slate-100 pt-3 text-sm">
+                  <button type="button" className="font-medium text-slate-700 hover:underline" onClick={() => beginEditExpense(expense)}>Edit</button>
+                  <button type="button" className="font-medium text-red-700 hover:underline" onClick={() => requestDeleteRecord("expenses", expense.id, `${expense.category} expense`)}>Delete</button>
+                </div>
+              </article>
+            ))}
+            {resource === "expenses" && !expenses.length && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No expenses yet.</p>}
+
+            {resource === "maintenance" && maintenance.map((record) => (
+              <article key={record.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-slate-400">{record.vehicle_no}</p>
+                    <p className="mt-0.5 truncate text-lg font-semibold capitalize text-slate-900">{record.maintenance_type.replace(/_/g, " ")}</p>
+                  </div>
+                  <Badge tone={record.status === "completed" ? "green" : "slate"}>{record.status.replace(/_/g, " ")}</Badge>
+                </div>
+                <div className="mt-4 grid grid-cols-2 gap-4">
+                  <div><p className="text-xs font-medium text-slate-400">Date</p><p className="mt-1 text-sm font-medium text-slate-700">{record.maintenance_date}</p></div>
+                  <div><p className="text-xs font-medium text-slate-400">Cost</p><p className="mt-1 text-sm font-semibold text-slate-900">{formatAmount(record.cost)}</p></div>
+                  <div className="col-span-2"><p className="text-xs font-medium text-slate-400">Description</p><p className="mt-1 break-words text-sm text-slate-700">{record.description ?? "—"}</p></div>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 border-t border-slate-100 pt-3 text-sm">
+                  <button type="button" className="font-medium text-slate-700 hover:underline" onClick={() => beginEditMaintenance(record)}>Edit</button>
+                  <button type="button" className="font-medium text-red-700 hover:underline" onClick={() => requestDeleteRecord("maintenance", record.id, `${record.maintenance_type} maintenance record`)}>Delete</button>
+                  {record.status === "in_progress" && <button type="button" className="font-medium text-emerald-700 hover:underline" onClick={async () => {
+                    try {
+                      await api.updateRentalMaintenanceStatus(record.id, "completed");
+                      await load();
+                    } catch (e) {
+                      setError(e instanceof ApiError ? e.message : "Failed to complete maintenance.");
+                    }
+                  }}>Mark complete</button>}
+                </div>
+              </article>
+            ))}
+            {resource === "maintenance" && !maintenance.length && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No maintenance records yet.</p>}
+
+            {resource === "driver-payouts" && payouts.map((payout) => (
+              <article key={payout.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-slate-400">Driver payout</p>
+                    <p className="mt-0.5 truncate text-lg font-semibold text-slate-900">{payout.driver_name}</p>
+                  </div>
+                  <p className="shrink-0 text-lg font-semibold text-slate-900">{formatAmount(payout.net_paid)}</p>
+                </div>
+                <div className="mt-4 grid grid-cols-2 gap-4">
+                  <div className="col-span-2"><p className="text-xs font-medium text-slate-400">Trips</p><p className="mt-1 break-words text-sm text-slate-700">{payout.trip_numbers?.join(", ") || "—"}</p></div>
+                  <div className="col-span-2"><p className="text-xs font-medium text-slate-400">Period</p><p className="mt-1 text-sm text-slate-700">{payout.period_from} – {payout.period_to}</p></div>
+                  <div><p className="text-xs font-medium text-slate-400">Base pay</p><p className="mt-1 text-sm text-slate-700">{formatAmount(payout.base_pay)}</p></div>
+                  <div><p className="text-xs font-medium text-slate-400">Allowances</p><p className="mt-1 text-sm text-slate-700">{formatAmount(payout.trip_allowances)}</p></div>
+                  <div><p className="text-xs font-medium text-slate-400">Advances</p><p className="mt-1 text-sm text-slate-700">{formatAmount(payout.advances_deducted)}</p></div>
+                  <div><p className="text-xs font-medium text-slate-400">Paid on · method</p><p className="mt-1 text-sm text-slate-700">{payout.payment_date} · {payout.payment_mode.replace(/_/g, " ")}</p></div>
+                </div>
+                <div className="mt-4 flex gap-4 border-t border-slate-100 pt-3 text-sm">
+                  <button type="button" className="font-medium text-slate-700 hover:underline" onClick={() => beginEditPayout(payout)}>Edit</button>
+                  <button type="button" className="font-medium text-red-700 hover:underline" onClick={() => requestDeleteRecord("driver-payouts", payout.id, `${payout.driver_name} payout`)}>Delete</button>
+                </div>
+              </article>
+            ))}
+            {resource === "driver-payouts" && !payouts.length && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No payouts yet.</p>}
+          </div>
+          <div className={`${tableWrapClass} hidden sm:block`}>
             {resource === "renters" && (
               <table className="w-full border-collapse text-sm">
                 <thead><tr>{["Renter", "Phone", "Trips", "Balance Due", "Status", "Actions"].map((x) => <th key={x} className={thClass}>{x}</th>)}</tr></thead>
@@ -1110,33 +1270,69 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
                   <td className={tdClass}>{new Date(t.starts_at).toLocaleDateString("en-IN")} – {new Date(t.expected_end_at).toLocaleDateString("en-IN")}</td>
                   <td className={tdClass}><Badge tone={t.status === "completed" ? "green" : t.status === "cancelled" ? "red" : "slate"}>{t.status}</Badge></td>
                   <td className={tdClass}>{formatAmount(t.net_profit)}</td><td className={tdClass}>
+                    <button type="button" className="mr-2 text-emerald-700 hover:underline" onClick={() => setExpandedTripExpenses((current) => current === t.id ? null : t.id)}>
+                      {expandedTripExpenses === t.id ? "Hide expenses" : "Expenses"}
+                    </button>
                     <button type="button" className="mr-2 text-emerald-700 hover:underline" onClick={() => void openTripPayments(t)}>Payments</button>
                     {(t.status === "booked" || t.status === "ongoing" || t.status === "completed") && <button className="mr-2 text-slate-700" onClick={() => beginEditTrip(t)}>Edit</button>}
                     {t.status === "booked" && <button className="mr-2 text-emerald-700" onClick={() => updateTrip(t, "ongoing")}>Start</button>}
                     {t.status === "ongoing" && <button className="text-emerald-700" onClick={() => updateTrip(t, "completed")}>Complete</button>}
                     <button type="button" className="text-red-700" onClick={() => requestDeleteTrip(t)}>Delete</button>
                   </td>
-                </tr>)}
+                </tr>).flatMap((row, index) => {
+                  const trip = trips[index];
+                  if (expandedTripExpenses !== trip.id) return [row];
+                  const tripExpenses = expenses.filter((expense) => expense.trip_id === trip.id);
+                  return [
+                    row,
+                    <tr key={`${trip.id}-expenses`}>
+                      <td colSpan={7} className="bg-slate-50 p-4">
+                        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                          Expenses linked to {trip.trip_no}
+                        </p>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-sm">
+                            <thead><tr>{["Date", "Category", "Vehicle", "Paid by", "Payment method", "Notes", "Amount"].map((heading) => <th key={heading} className={thClass}>{heading}</th>)}</tr></thead>
+                            <tbody>
+                              {tripExpenses.map((expense) => (
+                                <tr key={expense.id}>
+                                  <td className={tdClass}>{expense.expense_date.slice(0, 10)}</td>
+                                  <td className={tdClass}>{expense.category}</td>
+                                  <td className={tdClass}>{expense.vehicle_no ?? "—"}</td>
+                                  <td className={tdClass}>{expense.paid_by === "owner" ? "Business" : expense.paid_by}</td>
+                                  <td className={tdClass}>{expense.payment_mode}</td>
+                                  <td className={tdClass}>{expense.notes ?? expense.description ?? "—"}</td>
+                                  <td className={tdClass}>{formatAmount(expense.amount)}</td>
+                                </tr>
+                              ))}
+                              {!tripExpenses.length && <tr><td className={tdClass} colSpan={7}>No expenses linked to this trip.</td></tr>}
+                            </tbody>
+                          </table>
+                        </div>
+                      </td>
+                    </tr>,
+                  ];
+                })}
                 {!trips.length && <tr><td className={tdClass} colSpan={7}>No trips yet.</td></tr>}</tbody>
               </table>
             )}
-            {resource === "expenses" && expenseSection === "expenses" && (
+            {resource === "expenses" && (
               <table className="w-full border-collapse text-sm">
-                <thead><tr>{["Date", "Category", "Trip", "Vehicle", "Amount", "Paid by", "Notes", "Actions"].map((x) => <th key={x} className={thClass}>{x}</th>)}</tr></thead>
+                <thead><tr>{["Date", "Category", "Trip", "Vehicle", "Amount", "Paid by", "Payment method", "Notes", "Actions"].map((x) => <th key={x} className={thClass}>{x}</th>)}</tr></thead>
                 <tbody>{expenses.map((e) => <tr key={e.id}>
                   <td className={tdClass}>{e.expense_date}</td><td className={tdClass}>{e.category}</td>
                   <td className={tdClass}>{e.trip_no ?? "—"}</td><td className={tdClass}>{e.vehicle_no ?? "—"}</td>
-                  <td className={tdClass}>{formatAmount(e.amount)}</td><td className={tdClass}>{e.paid_by}</td>
-                  <td className={tdClass}>{e.notes ?? "—"}</td>
+                  <td className={tdClass}>{formatAmount(e.amount)}</td><td className={tdClass}>{e.paid_by === "owner" ? "Business" : e.paid_by}</td>
+                  <td className={tdClass}>{e.payment_mode}</td><td className={tdClass}>{e.notes ?? e.description ?? "—"}</td>
                   <td className={tdClass}>
                     <button type="button" className="mr-3 text-slate-700 hover:underline" onClick={() => beginEditExpense(e)}>Edit</button>
                     <button type="button" className="text-red-700 hover:underline" onClick={() => requestDeleteRecord("expenses", e.id, `${e.category} expense`)}>Delete</button>
                   </td>
                 </tr>)}
-                {!expenses.length && <tr><td className={tdClass} colSpan={8}>No expenses yet.</td></tr>}</tbody>
+                {!expenses.length && <tr><td className={tdClass} colSpan={9}>No expenses yet.</td></tr>}</tbody>
               </table>
             )}
-            {(resource === "maintenance" || (resource === "expenses" && expenseSection === "maintenance")) && (
+            {resource === "maintenance" && (
               <table className="w-full border-collapse text-sm">
                 <thead><tr>{["Vehicle", "Type", "Date", "Cost", "Status", "Description", "Actions"].map((x) => <th key={x} className={thClass}>{x}</th>)}</tr></thead>
                 <tbody>{maintenance.map((m) => <tr key={m.id}><td className={tdClass}>{m.vehicle_no}</td><td className={tdClass}>{m.maintenance_type}</td><td className={tdClass}>{m.maintenance_date}</td><td className={tdClass}>{formatAmount(m.cost)}</td><td className={tdClass}>{m.status}</td><td className={tdClass}>{m.description ?? "—"}</td>
@@ -1169,6 +1365,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
               </table>
             )}
           </div>
+          </>
         )}
       </div>
       <ConfirmDialog
@@ -1361,7 +1558,23 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
             </Card> : <p className="mt-4 rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">This trip is fully paid.</p>}
             <h3 className="mb-2 mt-5 text-sm font-semibold text-slate-700">Payment history</h3>
             {paymentLoading ? <p className="text-sm text-slate-500">Loading payments…</p> : (
-              <div className={tableWrapClass}>
+              <>
+              <div className="space-y-3 sm:hidden">
+                {tripPayments.map((payment) => (
+                  <article key={payment.id} className="rounded-lg border border-slate-200 bg-white p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div><p className="text-xs text-slate-500">{payment.payment_date.slice(0, 10)}</p><p className="mt-0.5 font-medium capitalize text-slate-800">{payment.payment_mode.replace(/_/g, " ")}</p></div>
+                      <p className="shrink-0 font-semibold text-slate-900">{formatAmount(payment.amount)}</p>
+                    </div>
+                    <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                      <div><p className="text-xs text-slate-500">Reference</p><p className="mt-1 break-words text-slate-700">{payment.reference_no || "—"}</p></div>
+                      <div><p className="text-xs text-slate-500">Notes</p><p className="mt-1 break-words text-slate-700">{payment.notes || "—"}</p></div>
+                    </div>
+                  </article>
+                ))}
+                {!tripPayments.length && <p className="text-sm text-slate-500">No payments recorded for this trip yet.</p>}
+              </div>
+              <div className={`${tableWrapClass} hidden sm:block`}>
                 <table className="w-full border-collapse text-sm">
                   <thead><tr>{["Date", "Amount", "Method", "Reference", "Notes"].map((heading) => <th key={heading} className={thClass}>{heading}</th>)}</tr></thead>
                   <tbody>
@@ -1378,6 +1591,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </section>
         </div>,

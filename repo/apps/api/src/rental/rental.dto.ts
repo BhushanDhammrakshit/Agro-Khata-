@@ -132,7 +132,6 @@ export class CreateDriverPayoutDto {
 export class UpdateDriverPayoutDto extends CreateDriverPayoutDto {}
 
 export class CreateRentalExpenseDto {
-  @IsIn(['trip', 'general']) expenseType: 'trip' | 'general';
   @IsOptional() @IsUUID() tripId?: string;
   @IsOptional() @IsUUID() vehicleId?: string;
   @IsDateString() expenseDate: string;

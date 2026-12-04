@@ -47,7 +47,14 @@ function SvgIcon({ d, size = 18 }: { d: React.ReactNode; size?: number }) {
 }
 
 /* ─── nav config ─────────────────────────────────────────────────────────── */
-const NAV_ITEMS = [
+type NavItem = {
+  href: string;
+  label: string;
+  icon: React.ReactNode;
+  activePrefixes?: string[];
+};
+
+const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard",         label: "Dashboard",         icon: Icon.Dashboard  },
   { href: "/customers",         label: "Customers",         icon: Icon.Customers  },
   { href: "/suppliers",         label: "Suppliers",         icon: Icon.Suppliers  },
@@ -72,24 +79,19 @@ const REPORT_ITEMS = [
   { href: "/reports/transactions", label: "Transactions"},
 ];
 
-const RENTAL_REPORT_ITEMS = [
-  { href: "/reports/rental", label: "Rental Reports" },
-];
-
 const SETTINGS_ITEMS = [
   { href: "/settings/company",   label: "Company"   },
   { href: "/settings/team",      label: "Team"      },
   { href: "/settings/audit-log", label: "Audit Log" },
 ];
 
-const RENTAL_NAV_ITEMS = [
+const RENTAL_NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: Icon.Dashboard },
-  { href: "/vehicles", label: "Vehicles", icon: Icon.Vehicles },
-  { href: "/drivers", label: "Drivers", icon: Icon.Drivers },
-  { href: "/renters", label: "Renters", icon: Icon.Customers },
   { href: "/trips", label: "Trips", icon: Icon.Transactions },
-  { href: "/rental/expenses", label: "Expenses & Maintenance", icon: Icon.Expenses },
-  { href: "/driver-payouts", label: "Driver Payouts", icon: Icon.Drivers },
+  { href: "/vehicles", label: "Fleet", icon: Icon.Vehicles, activePrefixes: ["/vehicles", "/maintenance"] },
+  { href: "/drivers", label: "People", icon: Icon.Drivers, activePrefixes: ["/drivers", "/renters"] },
+  { href: "/rental/expenses", label: "Money", icon: Icon.Expenses, activePrefixes: ["/rental/expenses", "/driver-payouts"] },
+  { href: "/reports/rental", label: "Reports", icon: Icon.Reports },
 ];
 
 /* ─── company dropdown ───────────────────────────────────────────────────── */
@@ -218,8 +220,15 @@ function Sidebar({
 
   const label = (text: string) => <span className={effectiveCollapsed ? "hidden" : "truncate"}>{text}</span>;
 
-  const navLink = (href: string, label: string, icon?: React.ReactNode) => {
-    const active = href === "/dashboard" ? pathname === href : pathname?.startsWith(href);
+  const navLink = (
+    href: string,
+    label: string,
+    icon?: React.ReactNode,
+    activePrefixes: string[] = [href],
+  ) => {
+    const active = href === "/dashboard"
+      ? pathname === href
+      : activePrefixes.some((prefix) => pathname?.startsWith(prefix));
     return (
       <Link key={href} href={href} title={label}
         className={`group flex items-center gap-3 border-l-2 px-2 py-2 text-sm font-bold transition-colors
@@ -267,26 +276,28 @@ function Sidebar({
 
       {/* Nav links */}
       <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2 lg:p-3">
-        {navItems.map((item) => navLink(item.href, item.label, item.icon))}
+        {navItems.map((item) => navLink(item.href, item.label, item.icon, item.activePrefixes))}
 
         {/* Reports section */}
-        {!effectiveCollapsed && <p className="mt-3 px-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400">Reports</p>}
-        <button onClick={() => setReportsOpen((o) => !o)} title="Reports"
-          className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100">
-          <SvgIcon d={Icon.Reports} />
-          {label(`${reportsOpen ? "Hide" : "Show"} Reports`)}
-          {!effectiveCollapsed && (
-            <svg className={`ml-auto h-3.5 w-3.5 transition-transform ${reportsOpen ? "rotate-180" : ""}`} viewBox="0 0 20 20" fill="currentColor">{Icon.ChevronD}</svg>
-          )}
-        </button>
-        {reportsOpen && (rentalActive ? RENTAL_REPORT_ITEMS : REPORT_ITEMS).map((item) => (
-          <Link key={item.href} href={item.href} title={item.label}
-            className={`flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors
-              ${pathname?.startsWith(item.href) ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400" : "text-slate-600 hover:bg-slate-100"}`}>
-            {!effectiveCollapsed && <span className="ml-1 h-1.5 w-1.5 rounded-full bg-current" />}
-            {label(item.label)}
-          </Link>
-        ))}
+        {!rentalActive && <>
+          {!effectiveCollapsed && <p className="mt-3 px-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400">Reports</p>}
+          <button onClick={() => setReportsOpen((o) => !o)} title="Reports"
+            className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100">
+            <SvgIcon d={Icon.Reports} />
+            {label(`${reportsOpen ? "Hide" : "Show"} Reports`)}
+            {!effectiveCollapsed && (
+              <svg className={`ml-auto h-3.5 w-3.5 transition-transform ${reportsOpen ? "rotate-180" : ""}`} viewBox="0 0 20 20" fill="currentColor">{Icon.ChevronD}</svg>
+            )}
+          </button>
+          {reportsOpen && REPORT_ITEMS.map((item) => (
+            <Link key={item.href} href={item.href} title={item.label}
+              className={`flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors
+                ${pathname?.startsWith(item.href) ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400" : "text-slate-600 hover:bg-slate-100"}`}>
+              {!effectiveCollapsed && <span className="ml-1 h-1.5 w-1.5 rounded-full bg-current" />}
+              {label(item.label)}
+            </Link>
+          ))}
+        </>}
 
         {/* Settings section */}
         {!effectiveCollapsed && <p className="mt-3 px-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400">Settings</p>}
