@@ -11,6 +11,9 @@ export default async function DashboardPage() {
     isRental ? Promise.resolve(null) : serverApi.getDashboardKpis().catch(() => null),
     isRental ? serverApi.getRentalDashboardKpis().catch(() => null) : Promise.resolve(null),
   ]);
+  const rentalProfitThisMonth = rentalKpis
+    ? Number(rentalKpis.revenueThisMonth) - Number(rentalKpis.operatingCostsThisMonth)
+    : undefined;
 
   const kpiCards = isRental
     ? [
@@ -19,7 +22,7 @@ export default async function DashboardPage() {
         { label: "Active Trips", value: rentalKpis?.activeTrips, format: "count" as const, color: "text-[var(--color-info)]", href: "/trips" },
         { label: "Renter Balance Due", value: rentalKpis?.renterOutstanding, format: "currency" as const, color: "text-[var(--color-accent-dark)]", href: "/reports/rental" },
         { label: "Operating Costs This Month", value: rentalKpis?.operatingCostsThisMonth, format: "currency" as const, color: "text-[var(--color-overdue)]", href: "/rental/expenses" },
-        { label: "Available Vehicles", value: rentalKpis?.availableVehicles, format: "count" as const, color: "text-[var(--color-ink)]", href: "/vehicles" },
+        { label: "Profit This Month", value: rentalProfitThisMonth, format: "currency" as const, color: "text-[var(--color-teal)]", href: "/reports/rental" },
       ]
     : [
         { label: "Sales This Month", value: kpis?.salesThisMonth, format: "currency" as const, color: "text-[var(--color-teal)]", href: "/sales-invoices" },

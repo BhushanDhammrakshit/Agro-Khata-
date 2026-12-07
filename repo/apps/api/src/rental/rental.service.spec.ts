@@ -601,6 +601,55 @@ describe('RentalService rental operations', () => {
     );
   });
 
+  it('creates unpaid completed trips without recording a payment', async () => {
+    const renterId = '77777777-7777-4777-8777-777777777777';
+    const vehicleId = '66666666-6666-4666-8666-666666666666';
+    const trip = {
+      id: tripId,
+      status: 'completed',
+      final_amount: '1000',
+      total_received: '0',
+      balance_due: '1000',
+      net_profit: '0',
+    };
+    manager.query.mockImplementation((sql: string) => {
+      if (sql.includes('SELECT * FROM renters'))
+        return [{ id: renterId, do_not_rent: false }];
+      if (sql.includes('SELECT rental_status FROM vehicles'))
+        return [{ rental_status: 'available' }];
+      if (sql.includes('SELECT id FROM vehicles'))
+        return [{ id: vehicleId }];
+      if (sql.includes('SELECT id FROM drivers'))
+        return [{ id: driverId }];
+      if (sql.includes("status IN ('booked','ongoing')")) return [];
+      if (sql.includes('SELECT next_rental_invoice_seq'))
+        return [{ current_sequence: 1, rental_invoice_prefix: 'TRIP-' }];
+      if (sql.includes('INSERT INTO rental_trips')) return [trip];
+      return [];
+    });
+
+    await expect(
+      service.createTrip({
+        renterId,
+        vehicleId,
+        driverId,
+        startsAt: '2025-01-15T10:00:00.000Z',
+        expectedEndAt: '2025-01-16T10:00:00.000Z',
+        finalAmount: '1000',
+        paymentStatus: 'unpaid',
+      }),
+    ).resolves.toEqual(trip);
+
+    expect(manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('$24::numeric,$25::numeric,$26::numeric'),
+      expect.arrayContaining([tenantId, '1000', '0', '1000']),
+    );
+    expect(manager.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO rental_trip_payments'),
+      expect.anything(),
+    );
+  });
+
   it('rejects non-positive renter payments', async () => {
     await expect(
       service.createTripPayment(tripId, {

@@ -41,6 +41,7 @@ export class CreateRentalTripDto {
   @IsOptional() @IsNumberString() extraHourRate?: string;
   @IsOptional() @IsNumberString() discount?: string;
   @IsOptional() @IsNumberString() finalAmount?: string;
+  @IsOptional() @IsIn(['paid', 'unpaid']) paymentStatus?: 'paid' | 'unpaid';
   @IsOptional() @IsNumberString() securityDeposit?: string;
   @IsOptional() @IsNumberString() advanceReceived?: string;
   @IsOptional() @IsDateString() paymentDate?: string;

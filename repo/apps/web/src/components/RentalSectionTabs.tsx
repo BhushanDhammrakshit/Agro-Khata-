@@ -17,8 +17,8 @@ const sections: Record<Section, { view: View; label: string; href: string }[]> =
     { view: "maintenance", label: "Maintenance", href: "/maintenance" },
   ],
   people: [
-    { view: "drivers", label: "Drivers", href: "/drivers" },
     { view: "renters", label: "Renters", href: "/renters" },
+    { view: "drivers", label: "Drivers", href: "/drivers" },
   ],
   money: [
     { view: "expenses", label: "Expenses", href: "/rental/expenses" },

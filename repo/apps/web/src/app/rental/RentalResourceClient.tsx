@@ -52,6 +52,7 @@ function SearchableSelect({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const dropdownRect = useFloatingPosition(wrapperRef, open);
   const selected = options.find(([optionValue]) => optionValue === value);
   const filtered = options.filter(([, label]) => label.toLowerCase().includes(query.trim().toLowerCase()));
@@ -59,10 +60,11 @@ function SearchableSelect({
   useEffect(() => {
     if (!open) return;
     function close(e: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (!wrapperRef.current?.contains(target) && !dropdownRef.current?.contains(target)) setOpen(false);
     }
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("mousedown", close, true);
+    return () => document.removeEventListener("mousedown", close, true);
   }, [open]);
 
   return (
@@ -84,6 +86,7 @@ function SearchableSelect({
       />
       {open && !disabled && dropdownRect && typeof document !== "undefined" && createPortal(
         <div
+          ref={dropdownRef}
           style={{
             position: "fixed",
             top: dropdownRect.placement === "bottom" ? dropdownRect.top : undefined,
@@ -140,9 +143,9 @@ const configs: Record<Resource, { title: string; fields: Field[] }> = {
       { key: "startsAt", label: "Start date and time", type: "datetime-local", required: true },
       { key: "expectedEndAt", label: "Trip end", type: "datetime-local", required: true },
       { key: "finalAmount", label: "Final amount (₹)", type: "number", required: true },
+      { key: "paymentStatus", label: "Payment status", required: true, options: [["paid", "Paid"], ["unpaid", "Unpaid"]] },
       { key: "paymentDate", label: "Payment date", type: "date", required: true },
       { key: "paymentMode", label: "Payment mode", options: [["cash", "Cash"], ["upi", "UPI"], ["bank_transfer", "Bank transfer"], ["cheque", "Cheque"], ["card", "Card"], ["other", "Other"]] },
-      { key: "securityDeposit", label: "Security deposit (₹)", type: "number" },
       { key: "notes", label: "Trip notes" },
     ],
   },
@@ -190,7 +193,7 @@ const configs: Record<Resource, { title: string; fields: Field[] }> = {
 
 const initialForm: Record<Resource, Record<string, string>> = {
   renters: { name: "", phone: "", alternatePhone: "", address: "", renterType: "individual", notes: "" },
-  trips: { renterId: "", vehicleId: "", driverId: "", selfDrive: "", pickupLocation: "", destination: "", startsAt: "", expectedEndAt: "", finalAmount: "0", paymentDate: todayIso(), paymentMode: "other", securityDeposit: "0", notes: "" },
+  trips: { renterId: "", vehicleId: "", driverId: "", selfDrive: "", pickupLocation: "", destination: "", startsAt: "", expectedEndAt: "", finalAmount: "0", paymentStatus: "paid", paymentDate: todayIso(), paymentMode: "other", notes: "" },
   maintenance: { vehicleId: "", maintenanceType: "service", maintenanceDate: "", cost: "", description: "", nextServiceDate: "", status: "completed" },
   "driver-payouts": { driverId: "", tripIds: "", periodFrom: "", periodTo: "", basePay: "0", tripAllowances: "0", advancesDeducted: "0", netPaid: "", paymentDate: "", paymentMode: "cash" },
   expenses: { tripId: "", vehicleId: "", expenseDate: "", category: "", amount: "", paidBy: "owner", paymentMode: "cash", notes: "" },
@@ -206,9 +209,9 @@ const initialNewTripForm = {
   startsAt: "",
   expectedEndAt: "",
   finalAmount: "0",
+  paymentStatus: "paid",
   paymentDate: todayIso(),
   paymentMode: "other",
-  securityDeposit: "0",
   notes: "",
 };
 
@@ -640,9 +643,9 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
         startsAt: newTripForm.startsAt,
         expectedEndAt: newTripForm.expectedEndAt,
         finalAmount: newTripForm.finalAmount,
-        paymentDate: newTripForm.paymentDate,
-        paymentMode: newTripForm.paymentMode,
-        securityDeposit: newTripForm.securityDeposit,
+        paymentStatus: newTripForm.paymentStatus as "paid" | "unpaid",
+        paymentDate: newTripForm.paymentStatus === "paid" ? newTripForm.paymentDate : undefined,
+        paymentMode: "other",
         notes: newTripForm.notes || undefined,
       });
       setTrips((current) => [...current.filter((item) => item.id !== trip.id), trip]);
@@ -660,7 +663,10 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
     return (
       <>
         {configs[targetResource].fields.map((field) => {
-          if (targetResource === "trips" && editingTripId && (field.key === "paymentDate" || field.key === "paymentMode")) {
+          if (targetResource === "trips" && editingTripId && (field.key === "paymentDate" || field.key === "paymentMode" || field.key === "paymentStatus")) {
+            return null;
+          }
+          if (targetResource === "trips" && !editingTripId && form.paymentStatus === "unpaid" && (field.key === "paymentDate" || field.key === "paymentMode")) {
             return null;
           }
           if (targetResource === "expenses" && field.key === "tripId") {
@@ -916,9 +922,8 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
           startsAt: form.startsAt,
           expectedEndAt: form.expectedEndAt,
           finalAmount: form.finalAmount,
-          paymentDate: form.paymentDate,
-          paymentMode: form.paymentMode,
-          securityDeposit: form.securityDeposit,
+          ...(!editingTripId ? { paymentStatus: form.paymentStatus as "paid" | "unpaid" } : {}),
+          ...(form.paymentStatus === "paid" ? { paymentDate: form.paymentDate, paymentMode: form.paymentMode } : {}),
           notes: form.notes || undefined,
         };
         if (editingTripId) await api.updateRentalTrip(editingTripId, tripDto);
@@ -996,7 +1001,6 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
       startsAt: toLocalInput(trip.starts_at),
       expectedEndAt: toLocalInput(trip.expected_end_at),
       finalAmount: trip.final_amount ?? "0",
-      securityDeposit: trip.security_deposit ?? "0",
       notes: trip.notes ?? "",
     });
     setEditingTripId(trip.id);
@@ -1614,7 +1618,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 id="create-trip-title" className="text-lg font-semibold text-slate-900">Record Completed Trip</h2>
-                <p className="mt-1 text-sm text-slate-500">The trip amount will be recorded as received, and the trip selected for this expense.</p>
+                <p className="mt-1 text-sm text-slate-500">Paid trips are recorded as received; unpaid trips remain due. The trip will be selected for this expense.</p>
               </div>
               <button
                 type="button"
@@ -1669,8 +1673,6 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
                 ["startsAt", "Start date and time", "datetime-local"],
                 ["expectedEndAt", "Trip end", "datetime-local"],
                 ["finalAmount", "Final amount (₹)", "number"],
-                ["paymentDate", "Payment date", "date"],
-                ["securityDeposit", "Security deposit (₹)", "number"],
                 ["notes", "Trip notes", "text"],
               ] as const).map(([key, label, type]) => {
                 if (type === "datetime-local") {
@@ -1689,7 +1691,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
                   <label key={key} className="block text-sm font-medium text-slate-700">
                     <span className="mb-1.5 block">{label}{key === "finalAmount" ? " *" : ""}</span>
                     <input
-                      required={key === "finalAmount" || key === "paymentDate"}
+                      required={key === "finalAmount"}
                       type={type}
                       min={type === "number" ? "0" : undefined}
                       step={type === "number" ? "0.01" : undefined}
@@ -1701,6 +1703,30 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
                 );
               })}
               <label className="block text-sm font-medium text-slate-700">
+                <span className="mb-1.5 block">Payment status *</span>
+                <select
+                  required
+                  value={newTripForm.paymentStatus}
+                  onChange={(event) => setNewTripField("paymentStatus", event.target.value)}
+                  className={inputClass}
+                >
+                  <option value="paid">Paid</option>
+                  <option value="unpaid">Unpaid</option>
+                </select>
+              </label>
+              {newTripForm.paymentStatus === "paid" && (
+                <label className="block text-sm font-medium text-slate-700">
+                  <span className="mb-1.5 block">Payment date *</span>
+                  <input
+                    required
+                    type="date"
+                    value={newTripForm.paymentDate}
+                    onChange={(event) => setNewTripField("paymentDate", event.target.value)}
+                    className={inputClass}
+                  />
+                </label>
+              )}
+              {newTripForm.paymentStatus === "paid" && <label className="block text-sm font-medium text-slate-700">
                 <span className="mb-1.5 block">Payment mode</span>
                 <select
                   value={newTripForm.paymentMode}
@@ -1716,7 +1742,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
                     ["other", "Other"],
                   ].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
-              </label>
+              </label>}
               <div className="col-span-full flex justify-end gap-2 border-t border-slate-200 pt-4">
                 <Button type="button" variant="secondary" disabled={createTripSaving} onClick={() => setCreateTripOpen(false)}>Cancel</Button>
                 <Button type="submit" disabled={createTripSaving}>{createTripSaving ? "Saving…" : "Save completed trip"}</Button>

@@ -331,6 +331,9 @@ export class RentalService {
     }
     const paymentMode = dto.paymentMode ?? 'other';
     const paymentDate = dto.paymentDate ?? dto.expectedEndAt.slice(0, 10);
+    const paymentStatus = dto.paymentStatus ?? 'paid';
+    const totalReceived = paymentStatus === 'paid' ? finalAmount : '0';
+    const balanceDue = paymentStatus === 'paid' ? '0' : finalAmount;
     const [trip] = await this.manager.query(
       `INSERT INTO rental_trips
         (tenant_id, trip_no, renter_id, vehicle_id, driver_id, self_drive, pickup_location,
@@ -338,7 +341,7 @@ export class RentalService {
          extra_km_rate, extra_hour_rate, discount, security_deposit, advance_received,
          final_amount, total_received, balance_due, payment_mode, starting_fuel_level,
          start_condition_notes, notes, created_by, actual_end_at, status, net_profit)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$24::numeric,$24::numeric,0,$19,$20,$21,$22,$23,$10,'completed',$24::numeric)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$24::numeric,$25::numeric,$26::numeric,$19,$20,$21,$22,$23,$10,'completed',$25::numeric)
        RETURNING *`,
       [
         this.tenantId,
@@ -365,9 +368,11 @@ export class RentalService {
         dto.notes ?? null,
         this.tenantContext.getUserId() ?? null,
         finalAmount,
+        totalReceived,
+        balanceDue,
       ],
     );
-    if (finalAmountNumber > 0) {
+    if (finalAmountNumber > 0 && paymentStatus === 'paid') {
       const [payment] = await this.manager.query(
         `INSERT INTO rental_trip_payments
           (tenant_id, trip_id, amount, payment_date, payment_mode, created_by)
