@@ -12,6 +12,7 @@ import { EditIcon, DeleteIcon } from "@/components/ui/icons";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { formatCompactINR, formatINR } from "@/lib/currency";
+import { EXPENSE_CATEGORIES } from "@/lib/expense-categories";
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -64,6 +65,10 @@ export function ExpensesClient({ initialExpenses }: { initialExpenses: Expense[]
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!form.category) {
+      setError("Please select an expense category.");
+      return;
+    }
     setError(null);
     setCreating(true);
     try {
@@ -128,7 +133,17 @@ export function ExpensesClient({ initialExpenses }: { initialExpenses: Expense[]
           <form className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={handleSubmit}>
             <div className="flex flex-col gap-1.5">
               <label className="text-sm font-medium text-slate-700">Category</label>
-              <input required placeholder="e.g. Transport" value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} className={inputClass} />
+              <CustomSelect
+                value={form.category}
+                onChange={(category) => setForm((f) => ({ ...f, category }))}
+                placeholder="Select category"
+                options={[
+                  ...EXPENSE_CATEGORIES.map((category) => ({ value: category, label: category })),
+                  ...(!EXPENSE_CATEGORIES.includes(form.category as (typeof EXPENSE_CATEGORIES)[number]) && form.category
+                    ? [{ value: form.category, label: form.category }]
+                    : []),
+                ]}
+              />
             </div>
             <div className="flex flex-col gap-1.5">
               <label className="text-sm font-medium text-slate-700">Description</label>

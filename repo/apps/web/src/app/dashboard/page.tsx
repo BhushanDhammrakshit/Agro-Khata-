@@ -5,18 +5,44 @@ import { AppShell } from "@/components/AppShell";
 import { formatCompactINR, formatINR } from "@/lib/currency";
 
 export default async function DashboardPage() {
-  const [tenant, kpis] = await Promise.all([
-    serverApi.getMyTenant().catch((err) => { if (err?.status === 401) redirect("/login"); return null; }),
-    serverApi.getDashboardKpis().catch(() => null),
+  const tenant = await serverApi.getMyTenant().catch((err) => { if (err?.status === 401) redirect("/login"); return null; });
+  const isRental = tenant?.businessType === "vehicle_rental";
+  const [kpis, rentalKpis] = await Promise.all([
+    isRental ? Promise.resolve(null) : serverApi.getDashboardKpis().catch(() => null),
+    isRental ? serverApi.getRentalDashboardKpis().catch(() => null) : Promise.resolve(null),
   ]);
+  const rentalProfitThisMonth = rentalKpis
+    ? Number(rentalKpis.revenueThisMonth) - Number(rentalKpis.operatingCostsThisMonth)
+    : undefined;
 
-  const kpiCards = [
-    { label: "Sales This Month",     value: kpis?.salesThisMonth,     color: "text-[var(--color-teal)]", href: "/sales-invoices" },
-    { label: "Purchases This Month", value: kpis?.purchasesThisMonth, color: "text-[var(--color-ink)]", href: "/purchase-invoices" },
-    { label: "Total Receivable",     value: kpis?.totalReceivable,    color: "text-[var(--color-info)]", href: "/reports/outstanding?type=receivable" },
-    { label: "Total Payable",        value: kpis?.totalPayable,       color: "text-[var(--color-accent-dark)]", href: "/reports/outstanding?type=payable" },
-    { label: "Expenses This Month",  value: kpis?.expensesThisMonth,  color: "text-[var(--color-overdue)]", href: "/expenses" },
-  ];
+  const kpiCards = isRental
+    ? [
+        { label: "Rental Revenue This Month", value: rentalKpis?.revenueThisMonth, format: "currency" as const, color: "text-[var(--color-teal)]", href: "/reports/rental" },
+        { label: "Trips This Month", value: rentalKpis?.tripsThisMonth, format: "count" as const, color: "text-[var(--color-ink)]", href: "/trips" },
+        { label: "Active Trips", value: rentalKpis?.activeTrips, format: "count" as const, color: "text-[var(--color-info)]", href: "/trips" },
+        { label: "Renter Balance Due", value: rentalKpis?.renterOutstanding, format: "currency" as const, color: "text-[var(--color-accent-dark)]", href: "/reports/rental" },
+        { label: "Operating Costs This Month", value: rentalKpis?.operatingCostsThisMonth, format: "currency" as const, color: "text-[var(--color-overdue)]", href: "/rental/expenses" },
+        { label: "Profit This Month", value: rentalProfitThisMonth, format: "currency" as const, color: "text-[var(--color-teal)]", href: "/reports/rental" },
+      ]
+    : [
+        { label: "Sales This Month", value: kpis?.salesThisMonth, format: "currency" as const, color: "text-[var(--color-teal)]", href: "/sales-invoices" },
+        { label: "Purchases This Month", value: kpis?.purchasesThisMonth, format: "currency" as const, color: "text-[var(--color-ink)]", href: "/purchase-invoices" },
+        { label: "Total Receivable", value: kpis?.totalReceivable, format: "currency" as const, color: "text-[var(--color-info)]", href: "/reports/outstanding?type=receivable" },
+        { label: "Total Payable", value: kpis?.totalPayable, format: "currency" as const, color: "text-[var(--color-accent-dark)]", href: "/reports/outstanding?type=payable" },
+        { label: "Expenses This Month", value: kpis?.expensesThisMonth, format: "currency" as const, color: "text-[var(--color-overdue)]", href: "/expenses" },
+      ];
+  const quickActions = isRental
+    ? [
+        { href: "/trips", label: "+ Add a Trip", primary: true },
+        { href: "/rental/expenses", label: "+ Record Expense", primary: false },
+        { href: "/renters", label: "+ Add Renter", primary: false },
+      ]
+    : [
+        { href: "/sales-invoices/new", label: "+ New Sale Invoice", primary: true },
+        { href: "/purchase-invoices/new", label: "+ New Purchase Invoice", primary: false },
+        { href: "/expenses", label: "+ Record Expense", primary: false },
+        { href: "/transactions", label: "+ Log Transaction", primary: false },
+      ];
 
   return (
     <AppShell title="Dashboard" tenantName={tenant?.name}>
@@ -25,35 +51,32 @@ export default async function DashboardPage() {
         {kpiCards.map((c) => (
           <Link key={c.label} href={c.href} className="block min-w-0 border-y border-[var(--color-border)] bg-[var(--color-paper-light)] px-4 py-4 hover:bg-[var(--color-paper)] transition-colors">
             <p className="text-xs font-bold text-[var(--color-muted)]">{c.label}</p>
-            <p className={`mt-1 break-words text-xl font-extrabold tabular-nums sm:text-2xl ${c.color}`} title={c.value !== undefined ? formatINR(c.value) : undefined}>
-              {c.value !== undefined ? formatCompactINR(c.value) : "—"}
+            <p className={`mt-1 break-words text-xl font-extrabold tabular-nums sm:text-2xl ${c.color}`} title={c.value !== undefined ? (c.format === "currency" ? formatINR(c.value) : String(c.value)) : undefined}>
+              {c.value !== undefined ? (c.format === "currency" ? formatCompactINR(c.value) : String(c.value)) : "—"}
             </p>
           </Link>
         ))}
-        <Link href="/reports/stock-summary" className="block min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:bg-slate-50 transition-colors">
+        {!isRental && <Link href="/reports/stock-summary" className="block min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:bg-slate-50 transition-colors">
           <p className="text-xs text-slate-500">Low Stock Items</p>
           <p className={`mt-1 break-words text-xl font-semibold sm:text-2xl ${kpis?.lowStockCount ? "text-red-600" : "text-slate-800"}`}>
             {kpis ? String(kpis.lowStockCount) : "—"}
           </p>
-        </Link>
+        </Link>}
       </div>
+      {isRental && !rentalKpis && <p role="alert" className="mt-4 text-sm text-red-600">Rental dashboard metrics could not be loaded.</p>}
 
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Link href="/sales-invoices/new" className="flex items-center justify-center border border-[var(--color-ink)] bg-[var(--color-ink)] p-5 text-sm font-bold text-[var(--color-paper-light)] hover:bg-[var(--color-ink-soft)] dark:border-[var(--color-accent-dark-theme)] dark:bg-[var(--color-accent-dark-theme)] dark:text-[#1E1F2B] dark:hover:bg-[var(--color-accent-strong-dark)]">
-          + New Sale Invoice
-        </Link>
-        <Link href="/purchase-invoices/new" className="flex items-center justify-center border border-[var(--color-border)] bg-[var(--color-paper-light)] p-5 text-sm font-bold text-[var(--color-ink)] hover:bg-[var(--color-paper)]">
-          + New Purchase Invoice
-        </Link>
-        <Link href="/expenses" className="flex items-center justify-center border border-[var(--color-border)] bg-[var(--color-paper-light)] p-5 text-sm font-bold text-[var(--color-ink)] hover:bg-[var(--color-paper)]">
-          + Record Expense
-        </Link>
-        <Link href="/transactions" className="flex items-center justify-center border border-[var(--color-border)] bg-[var(--color-paper-light)] p-5 text-sm font-bold text-[var(--color-ink)] hover:bg-[var(--color-paper)]">
-          + Log Transaction
-        </Link>
+        {quickActions.map((action) => (
+          <Link key={action.href} href={action.href}
+            className={action.primary
+              ? "flex items-center justify-center border border-[var(--color-ink)] bg-[var(--color-ink)] p-5 text-sm font-bold text-[var(--color-paper-light)] hover:bg-[var(--color-ink-soft)] dark:border-[var(--color-accent-dark-theme)] dark:bg-[var(--color-accent-dark-theme)] dark:text-[#1E1F2B] dark:hover:bg-[var(--color-accent-strong-dark)]"
+              : "flex items-center justify-center border border-[var(--color-border)] bg-[var(--color-paper-light)] p-5 text-sm font-bold text-[var(--color-ink)] hover:bg-[var(--color-paper)]"}>
+            {action.label}
+          </Link>
+        ))}
       </div>
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-2">
+      {!isRental && <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <Link href="/reports/outstanding?type=receivable" className="flex items-center justify-between gap-3 border border-[#C6D5DF] bg-[#E7EDF1] p-4 hover:bg-[#D9E4EA] dark:border-[#536778] dark:bg-[#2E3B47] dark:hover:bg-[#374C5C]">
           <div className="min-w-0">
             <p className="text-sm font-medium text-blue-800 dark:text-blue-300">Outstanding Receivables</p>
@@ -72,7 +95,7 @@ export default async function DashboardPage() {
             {kpis ? formatCompactINR(kpis.totalPayable) : "—"}
           </span>
         </Link>
-      </div>
+      </div>}
     </AppShell>
   );
 }

@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import type {
-  AuthUser, TenantSummary, DashboardKpis, Invoice, Party, PartyType,
+  AuthUser, TenantSummary, DashboardKpis, RentalDashboardKpis, Invoice, Party, PartyType,
   Item, Expense, Driver, Vehicle,
 } from "./api";
 
@@ -33,6 +33,7 @@ export const serverApi = {
   getMe:             () => serverGet<AuthUser>("/auth/me"),
   getMyTenant:       () => serverGet<TenantSummary>("/tenants/me"),
   getDashboardKpis:  () => serverGet<DashboardKpis>("/reports/dashboard"),
+  getRentalDashboardKpis: () => serverGet<RentalDashboardKpis>("/reports/rental-dashboard"),
   listSalesInvoices: () => serverGet<Invoice[]>("/sales-invoices"),
   listPurchaseInvoices: () => serverGet<Invoice[]>("/purchase-invoices"),
   getSalesInvoice:   (id: string) => serverGet<Invoice>(`/sales-invoices/${id}`),

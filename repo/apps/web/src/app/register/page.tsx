@@ -13,6 +13,7 @@ import { ForceLightTheme } from "@/components/ForceLightTheme";
 import { useAppUser } from "@/lib/AppUserContext";
 
 const initialForm = {
+  businessType: "retail" as "retail" | "vehicle_rental",
   companyName: "",
   legalName: "",
   address: "",
@@ -22,6 +23,11 @@ const initialForm = {
   ownerEmail: "",
   password: "",
   confirmPassword: "",
+  rentalInvoicePrefix: "TRIP-",
+  defaultPricingUnit: "per_day" as "per_day" | "per_km" | "per_hour" | "fixed_package",
+  gstEnabled: false,
+  gstRate: "0",
+  reminderLeadDays: "30",
 };
 
 export default function RegisterPage() {
@@ -44,7 +50,7 @@ export default function RegisterPage() {
     }));
   }, [me]);
 
-  function update<K extends keyof typeof initialForm>(key: K, value: string) {
+  function update<K extends keyof typeof initialForm>(key: K, value: typeof initialForm[K]) {
     setForm((f) => ({ ...f, [key]: value }));
   }
 
@@ -58,6 +64,7 @@ export default function RegisterPage() {
     setLoading(true);
     try {
       await api.registerTenant({
+        businessType: form.businessType,
         companyName: form.companyName,
         legalName: form.legalName,
         address: form.address || undefined,
@@ -66,6 +73,11 @@ export default function RegisterPage() {
         ownerName: form.ownerName,
         ownerEmail: form.ownerEmail,
         password: form.password,
+        rentalInvoicePrefix: form.businessType === "vehicle_rental" ? form.rentalInvoicePrefix : undefined,
+        defaultPricingUnit: form.businessType === "vehicle_rental" ? form.defaultPricingUnit : undefined,
+        gstEnabled: form.businessType === "vehicle_rental" ? form.gstEnabled : undefined,
+        gstRate: form.businessType === "vehicle_rental" ? Number(form.gstRate) : undefined,
+        reminderLeadDays: form.businessType === "vehicle_rental" ? Number(form.reminderLeadDays) : undefined,
       });
       router.push("/login");
     } catch (err) {
@@ -98,6 +110,17 @@ export default function RegisterPage() {
 
         <Card>
           <form className="flex flex-col gap-5" onSubmit={handleSubmit}>
+            <fieldset className="flex flex-col gap-3">
+              <legend className="mb-1 text-sm font-semibold text-slate-700">Business Type</legend>
+              <select
+                value={form.businessType}
+                onChange={(e) => update("businessType", e.target.value as typeof initialForm.businessType)}
+                className={inputClass}
+              >
+                <option value="retail">Retail / Agro Mall</option>
+                <option value="vehicle_rental">Vehicle Rental</option>
+              </select>
+            </fieldset>
             <div className="grid gap-5 md:grid-cols-2 md:gap-8">
               <fieldset className="flex flex-col gap-3">
                 <legend className="mb-1 text-sm font-semibold text-slate-700">{dict.register.companySection}</legend>
@@ -111,6 +134,54 @@ export default function RegisterPage() {
                   onChange={(e) => update("contactEmail", e.target.value)} className={inputClass} />
                 <input placeholder={dict.register.pan} value={form.pan}
                   onChange={(e) => update("pan", e.target.value)} className={inputClass} />
+                {form.businessType === "vehicle_rental" && (
+                  <>
+                    <input
+                      placeholder="Trip invoice prefix"
+                      value={form.rentalInvoicePrefix}
+                      onChange={(e) => update("rentalInvoicePrefix", e.target.value)}
+                      className={inputClass}
+                    />
+                    <select
+                      value={form.defaultPricingUnit}
+                      onChange={(e) => update("defaultPricingUnit", e.target.value as typeof initialForm.defaultPricingUnit)}
+                      className={inputClass}
+                    >
+                      <option value="per_day">Default pricing: per day</option>
+                      <option value="per_km">Default pricing: per km</option>
+                      <option value="per_hour">Default pricing: per hour</option>
+                      <option value="fixed_package">Default pricing: fixed package</option>
+                    </select>
+                    <label className="flex items-center gap-2 text-sm text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={form.gstEnabled}
+                        onChange={(e) => update("gstEnabled", e.target.checked)}
+                      />
+                      Enable GST
+                    </label>
+                    {form.gstEnabled && (
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.01"
+                        placeholder="GST rate (%)"
+                        value={form.gstRate}
+                        onChange={(e) => update("gstRate", e.target.value)}
+                        className={inputClass}
+                      />
+                    )}
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Service due reminder lead days"
+                      value={form.reminderLeadDays}
+                      onChange={(e) => update("reminderLeadDays", e.target.value)}
+                      className={inputClass}
+                    />
+                  </>
+                )}
               </fieldset>
 
               <fieldset className="flex flex-col gap-3 border-t border-slate-100 pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-8">

@@ -12,11 +12,15 @@ export class ExpensesService {
     private readonly auditLog: AuditLogService,
   ) {}
 
-  async list(vehicleId?: string): Promise<Expense[]> {
+  async list(vehicleId?: string, tripId?: string): Promise<Expense[]> {
     const manager = this.tenantContext.getManager();
     const tenantId = this.tenantContext.getTenantIdOrThrow();
     return manager.getRepository(Expense).find({
-      where: { tenantId, ...(vehicleId ? { vehicleId } : {}) },
+      where: {
+        tenantId,
+        ...(vehicleId ? { vehicleId } : {}),
+        ...(tripId ? { tripId } : {}),
+      },
       order: { expenseDate: 'DESC' },
     });
   }

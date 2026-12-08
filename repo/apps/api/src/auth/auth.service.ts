@@ -18,7 +18,9 @@ import { SUPERADMIN_CONNECTION } from '../superadmin/superadmin-database.module'
 export interface CompanyChoice {
   tenantId: string;
   companyName: string;
+  businessType: Tenant['businessType'];
   role: string;
+  lastActiveTenantId?: string;
 }
 
 @Injectable()
@@ -37,7 +39,9 @@ export class AuthService {
       .innerJoin(Tenant, 'tenant', 'tenant.id = user.tenant_id AND tenant.is_active = true')
       .select('user.tenant_id', 'tenantId')
       .addSelect('tenant.name', 'companyName')
+      .addSelect('tenant.business_type', 'businessType')
       .addSelect('user.role', 'role')
+      .addSelect('user.last_active_tenant_id', 'lastActiveTenantId')
       .where('user.email = :email', { email })
       .andWhere('user.is_active = true')
       .orderBy('tenant.name', 'ASC')
@@ -170,6 +174,7 @@ export class AuthService {
       throw new UnauthorizedException('You do not have access to that company.');
     }
     await this.tenantContext.setTenantId(tenantId);
+    await this.tenantContext.getManager().getRepository(User).update(target.id, { lastActiveTenantId: tenantId });
     return this.completeLogin(target, longLived);
   }
 
@@ -178,7 +183,10 @@ export class AuthService {
     longLived = false,
   ): Promise<{ accessToken: string; user: Partial<User> & { hasPassword: boolean } }> {
     const manager = this.tenantContext.getManager();
-    await manager.getRepository(User).update(user.id, { lastLoginAt: new Date() });
+    await manager.getRepository(User).update(user.id, {
+      lastLoginAt: new Date(),
+      lastActiveTenantId: user.tenantId,
+    });
     // passwordHash is select:false on the entity, so re-fetch it explicitly to tell
     // the frontend whether this account still needs an initial password set.
     const withHash = await manager
@@ -187,6 +195,7 @@ export class AuthService {
       .addSelect('user.passwordHash')
       .where('user.id = :id', { id: user.id })
       .getOne();
+    const tenant = await manager.getRepository(Tenant).findOneBy({ id: user.tenantId });
     const payload = { sub: user.id, tenantId: user.tenantId, role: user.role, email: user.email };
     // desktop app clients get a 30-day session instead of the web default
     const accessToken = await this.jwtService.signAsync(payload, longLived ? { expiresIn: '30d' } : undefined);
@@ -199,6 +208,7 @@ export class AuthService {
         email: user.email,
         role: user.role,
         tenantId: user.tenantId,
+        businessType: tenant?.businessType,
         hasPassword: !!withHash?.passwordHash,
       },
     };

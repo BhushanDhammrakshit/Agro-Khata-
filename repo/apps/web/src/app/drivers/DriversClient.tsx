@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError, Driver } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/Card";
@@ -11,8 +11,12 @@ import { ActionsMenu, ActionsMenuItem } from "@/components/ui/ActionsMenu";
 import { EditIcon, DeleteIcon, RestoreIcon } from "@/components/ui/icons";
 import { inputClass, tableWrapClass, tdClass, thClass } from "@/components/ui/styles";
 import { PhoneInput, withPrefix, stripPrefix } from "@/components/PhoneInput";
+import { useAppUser } from "@/lib/AppUserContext";
+import { RentalSectionTabs } from "@/components/RentalSectionTabs";
 
 export function DriversClient({ initialDrivers }: { initialDrivers: Driver[] }) {
+  const { me } = useAppUser();
+  const rentalBusiness = me?.businessType === "vehicle_rental";
   const [drivers, setDrivers] = useState<Driver[]>(initialDrivers);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -22,6 +26,10 @@ export function DriversClient({ initialDrivers }: { initialDrivers: Driver[] }) 
   const [form, setForm] = useState({ name: "", licenceNo: "", phone: "" });
   const [deleteTarget, setDeleteTarget] = useState<Driver | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (me) api.cacheRentalRecords(me.tenantId, "drivers", initialDrivers);
+  }, [initialDrivers, me]);
 
   function load() {
     api.listDrivers().then(setDrivers)
@@ -98,8 +106,9 @@ export function DriversClient({ initialDrivers }: { initialDrivers: Driver[] }) 
   }
 
   return (
-    <AppShell title="Drivers">
+    <AppShell title={rentalBusiness ? "People" : "Drivers"}>
       <div className="flex flex-col gap-6">
+        {rentalBusiness && <RentalSectionTabs section="people" active="drivers" />}
         <Card>
           <button
             type="button"

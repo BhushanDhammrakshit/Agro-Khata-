@@ -46,6 +46,18 @@ const REF_TTL     = 60_000;  // stable reference data: parties, items, etc.
 const LIST_TTL    = 30_000;  // mutable lists: invoices, expenses, KPIs
 const SESSION_TTL = 300_000; // session-scoped data: getMe, getMyTenant
 
+export type RentalRecordCollection =
+  | "drivers"
+  | "vehicles"
+  | "renters"
+  | "trips"
+  | "maintenance"
+  | "expenses"
+  | "driver-payouts";
+
+const RENTAL_RECORDS_STORAGE_PREFIX = "vajabaki:rental-records:latest:";
+const LEGACY_RENTAL_TRIPS_STORAGE_PREFIX = "vajabaki:rental-trips:latest:";
+
 function cachedRequest<T>(path: string, ttl = REF_TTL): Promise<T> {
   const now = Date.now();
   const hit = getCache.get(path);
@@ -74,6 +86,132 @@ function invalidate(...prefixes: string[]) {
   for (const key of getCache.keys()) {
     if (prefixes.some((p) => key.startsWith(p))) getCache.delete(key);
   }
+  const rentalPaths = [
+    "/drivers",
+    "/vehicles",
+    "/renters",
+    "/trips",
+    "/maintenance",
+    "/rental-expenses",
+    "/driver-payouts",
+  ];
+  if (rentalPaths.some((path) =>
+    prefixes.some((prefix) => prefix === path || prefix.startsWith(`${path}/`)),
+  )) {
+    clearPersistentRentalRecordCache();
+  }
+}
+
+function clearPersistentRentalRecordCache() {
+  if (typeof window === "undefined") return;
+  try {
+    for (let index = window.localStorage.length - 1; index >= 0; index -= 1) {
+      const key = window.localStorage.key(index);
+      if (
+        key?.startsWith(RENTAL_RECORDS_STORAGE_PREFIX) ||
+        key?.startsWith(LEGACY_RENTAL_TRIPS_STORAGE_PREFIX)
+      ) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  } catch (error) {
+    console.warn("Unable to clear cached rental trips.", error);
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isRentalRecordArray(value: unknown): value is Record<string, unknown>[] {
+  return Array.isArray(value) && value.every((record: unknown) =>
+    isRecord(record) &&
+    "id" in record &&
+    typeof record.id === "string",
+  );
+}
+
+function readCachedRentalRecords<T>(
+  tenantId: string,
+  collection: RentalRecordCollection,
+): T[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const key = `${RENTAL_RECORDS_STORAGE_PREFIX}${tenantId}:${collection}`;
+    const stored = window.localStorage.getItem(key);
+    const legacyKey = collection === "trips"
+      ? `${LEGACY_RENTAL_TRIPS_STORAGE_PREFIX}${tenantId}`
+      : null;
+    const legacyStored = stored || (legacyKey ? window.localStorage.getItem(legacyKey) : null);
+    if (!legacyStored) return null;
+    const parsed: unknown = JSON.parse(legacyStored);
+    if (!isRentalRecordArray(parsed)) {
+      window.localStorage.removeItem(key);
+      if (legacyKey) window.localStorage.removeItem(legacyKey);
+      return null;
+    }
+    if (!stored) {
+      cacheLatestRentalRecords(tenantId, collection, parsed);
+      if (legacyKey) window.localStorage.removeItem(legacyKey);
+    }
+    return parsed.slice(0, 10) as T[];
+  } catch (error) {
+    console.warn("Unable to read cached rental records.", error);
+    return null;
+  }
+}
+
+function rentalRecordTimestamp(value: object): number {
+  if (!isRecord(value)) return 0;
+  for (const field of [
+    "created_at",
+    "createdAt",
+    "updated_at",
+    "updatedAt",
+    "starts_at",
+    "payment_date",
+    "expense_date",
+    "maintenance_date",
+  ]) {
+    const fieldValue = value[field];
+    if (typeof fieldValue === "string") {
+      const timestamp = Date.parse(fieldValue);
+      if (Number.isFinite(timestamp)) return timestamp;
+    }
+  }
+  return 0;
+}
+
+function cacheLatestRentalRecords(
+  tenantId: string,
+  collection: RentalRecordCollection,
+  records: object[],
+) {
+  if (typeof window === "undefined") return;
+  const latest = [...records]
+    .sort((a, b) => rentalRecordTimestamp(b) - rentalRecordTimestamp(a))
+    .slice(0, 10);
+  try {
+    window.localStorage.setItem(
+      `${RENTAL_RECORDS_STORAGE_PREFIX}${tenantId}:${collection}`,
+      JSON.stringify(latest),
+    );
+  } catch (error) {
+    console.warn(`Unable to cache latest ${collection} records.`, error);
+  }
+}
+
+async function cachedRentalRecords<T extends object>(
+  collection: RentalRecordCollection,
+  path: string,
+  ttl: number,
+): Promise<T[]> {
+  const [tenant, records] = await Promise.all([
+    cachedRequest<TenantSummary>("/tenants/me", SESSION_TTL),
+    cachedRequest<T[]>(path, ttl),
+  ]);
+  cacheLatestRentalRecords(tenant.id, collection, records);
+  return records;
 }
 
 // Every cached response is scoped to whichever tenant was active when it was
@@ -82,6 +220,7 @@ function invalidate(...prefixes: string[]) {
 function clearCache() {
   getCache.clear();
   inflight.clear();
+  clearPersistentRentalRecordCache();
 }
 
 export interface TenantSummary {
@@ -103,6 +242,9 @@ export interface TenantSummary {
   logoUrl?: string;
   signatureUrl?: string;
   defaultLanguage: string;
+  businessType: "retail" | "vehicle_rental";
+  rentalInvoicePrefix?: string;
+  nextRentalInvoiceSeq?: string;
 }
 
 export interface DashboardKpis {
@@ -112,6 +254,15 @@ export interface DashboardKpis {
   purchasesThisMonth: string;
   expensesThisMonth: string;
   lowStockCount: number;
+}
+
+export interface RentalDashboardKpis {
+  revenueThisMonth: string;
+  tripsThisMonth: number;
+  activeTrips: number;
+  renterOutstanding: string;
+  operatingCostsThisMonth: string;
+  availableVehicles: number;
 }
 
 export interface ReportInvoiceRow {
@@ -154,6 +305,10 @@ export interface ExpenseReportRow {
   amount: string;
   expense_date: string;
   payment_mode: string;
+  paid_by?: "owner" | "driver" | "renter";
+  trip_id?: string;
+  trip_no?: string;
+  notes?: string;
   vehicle_id?: string;
   vehicle_no?: string;
 }
@@ -194,12 +349,14 @@ export interface AuthUser {
   email: string;
   role: "owner" | "staff" | "viewer";
   tenantId: string;
+  businessType?: "retail" | "vehicle_rental";
   hasPassword?: boolean;
 }
 
 export interface CompanyChoice {
   tenantId: string;
   companyName: string;
+  businessType: "retail" | "vehicle_rental";
   role: AuthUser["role"];
 }
 
@@ -260,6 +417,112 @@ export interface Driver {
   canDelete?: boolean;
 }
 
+export interface RentalRenter {
+  id: string;
+  name: string;
+  phone?: string;
+  alternate_phone?: string;
+  address?: string;
+  notes?: string;
+  renter_type: "individual" | "company";
+  do_not_rent: boolean;
+  total_trips: number;
+  outstanding_balance: string;
+}
+
+export interface RentalTrip {
+  id: string;
+  trip_no: string;
+  renter_id: string;
+  renter_name: string;
+  vehicle_id: string;
+  vehicle_no: string;
+  driver_id?: string;
+  driver_name?: string;
+  pickup_location?: string;
+  destination?: string;
+  starts_at: string;
+  expected_end_at: string;
+  actual_end_at?: string;
+  created_at?: string;
+  status: "booked" | "ongoing" | "completed" | "cancelled";
+  final_amount: string;
+  total_received: string;
+  balance_due: string;
+  net_profit: string;
+  advance_received?: string;
+  security_deposit?: string;
+  self_drive?: boolean;
+  notes?: string;
+  km_driven?: string;
+}
+
+export interface RentalTripPayment {
+  id: string;
+  trip_id: string;
+  amount: string;
+  payment_date: string;
+  payment_mode: "cash" | "upi" | "bank_transfer" | "cheque" | "card" | "other";
+  reference_no?: string;
+  notes?: string;
+  created_at: string;
+}
+
+export interface RentalMaintenance {
+  id: string;
+  vehicle_id: string;
+  vehicle_no: string;
+  maintenance_type: string;
+  maintenance_date: string;
+  cost: string;
+  status: "in_progress" | "completed";
+  description?: string;
+  next_service_date?: string;
+}
+
+export interface DriverPayout {
+  id: string;
+  driver_id: string;
+  driver_name: string;
+  period_from: string;
+  period_to: string;
+  base_pay: string;
+  trip_allowances: string;
+  advances_deducted: string;
+  net_paid: string;
+  payment_date: string;
+  payment_mode: string;
+  trip_numbers: string[];
+  trip_ids: string[];
+}
+
+export interface RentalExpense {
+  id: string;
+  trip_id?: string;
+  trip_no?: string;
+  vehicle_id?: string;
+  vehicle_no?: string;
+  driver_id?: string;
+  driver_name?: string;
+  description?: string;
+  expense_date: string;
+  category: string;
+  amount: string;
+  paid_by: "owner" | "driver" | "renter";
+  payment_mode: string;
+  notes?: string;
+}
+
+export interface VehicleDocument {
+  id: string;
+  vehicle_id: string;
+  document_type: string;
+  document_number?: string;
+  file_name?: string;
+  file_url: string;
+  created_at: string;
+}
+
 export interface Vehicle {
   id: string;
   vehicleNo: string;
@@ -285,7 +548,7 @@ export interface Item {
 }
 
 export type InvoiceStatus = "draft" | "sent" | "partially_paid" | "paid" | "overdue" | "cancelled";
-export type PaymentMode = "cash" | "bank_transfer" | "upi" | "cheque" | "adjustment" | "online" | "other";
+export type PaymentMode = "cash" | "bank_transfer" | "upi" | "cheque" | "adjustment" | "online" | "card" | "other";
 
 export interface InvoiceLineItemInput {
   itemId?: string;
@@ -455,6 +718,9 @@ export interface Expense {
   expenseDate: string;
   paymentMode: PaymentMode;
   vehicleId?: string;
+  tripId?: string;
+  paidBy?: "owner" | "driver" | "renter";
+  notes?: string;
   createdAt: string;
 }
 
@@ -564,6 +830,12 @@ export const api = {
     ownerPhone?: string;
     ownerEmail: string;
     password: string;
+    businessType?: "retail" | "vehicle_rental";
+    rentalInvoicePrefix?: string;
+    defaultPricingUnit?: "per_day" | "per_km" | "per_hour" | "fixed_package";
+    gstEnabled?: boolean;
+    gstRate?: number;
+    reminderLeadDays?: number;
   }) => request<{ tenant: TenantSummary; owner: Partial<AuthUser> }>("/tenants/register", {
     method: "POST",
     body: JSON.stringify(dto),
@@ -651,13 +923,19 @@ export const api = {
     request<PaySupplierResult>("/purchase-invoices/pay-supplier", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/purchase-invoices", "/reports/dashboard", "/reports/purchase-payments", "/parties")),
 
   // Expenses
-  listExpenses: (vehicleId?: string) => cachedRequest<Expense[]>(`/expenses${vehicleId ? `?vehicleId=${vehicleId}` : ""}`, LIST_TTL),
+  listExpenses: (vehicleId?: string, tripId?: string) => {
+    const params = new URLSearchParams();
+    if (vehicleId) params.set("vehicleId", vehicleId);
+    if (tripId) params.set("tripId", tripId);
+    const query = params.toString();
+    return cachedRequest<Expense[]>(`/expenses${query ? `?${query}` : ""}`, LIST_TTL);
+  },
   createExpense: (dto: { category: string; description?: string; amount: number; expenseDate: string; paymentMode: PaymentMode; vehicleId?: string }) =>
-    request<Expense>("/expenses", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/expenses", "/reports/dashboard")),
+    request<Expense>("/expenses", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/expenses", "/rental-expenses", "/reports/dashboard")),
   updateExpense: (id: string, dto: { category: string; description?: string; amount: number; expenseDate: string; paymentMode: PaymentMode; vehicleId?: string }) =>
-    request<Expense>(`/expenses/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/expenses", "/reports/dashboard")),
+    request<Expense>(`/expenses/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/expenses", "/rental-expenses", "/reports/dashboard")),
   deleteExpense: (id: string) =>
-    request<{ id: string }>(`/expenses/${id}`, { method: "DELETE" }).finally(() => invalidate("/expenses", "/reports/dashboard")),
+    request<{ id: string }>(`/expenses/${id}`, { method: "DELETE" }).finally(() => invalidate("/expenses", "/rental-expenses", "/reports/dashboard")),
 
   // Transactions (standalone, freeform payer/payee ledger)
   listTransactions: (page = 1) =>
@@ -673,7 +951,7 @@ export const api = {
     request<{ id: string }>(`/transactions/${id}`, { method: "DELETE" }).finally(() => invalidate("/transactions")),
 
   // Drivers
-  listDrivers: () => cachedRequest<Driver[]>("/drivers"),
+  listDrivers: () => cachedRentalRecords<Driver>("drivers", "/drivers", REF_TTL),
   createDriver: (dto: { name: string; licenceNo?: string; phone?: string }) =>
     request<Driver>("/drivers", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/drivers")),
   updateDriver: (id: string, dto: Partial<Driver>) =>
@@ -683,7 +961,7 @@ export const api = {
   reactivateDriver: (id: string) =>
     request<Driver>(`/drivers/${id}/reactivate`, { method: "POST" }).finally(() => invalidate("/drivers")),
 
-  listVehicles: () => cachedRequest<Vehicle[]>("/vehicles"),
+  listVehicles: () => cachedRentalRecords<Vehicle>("vehicles", "/vehicles", REF_TTL),
   createVehicle: (dto: { vehicleNo: string; name?: string; loadCapacity?: string }) =>
     request<Vehicle>("/vehicles", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/vehicles")),
   updateVehicle: (id: string, dto: Partial<Vehicle>) =>
@@ -692,6 +970,71 @@ export const api = {
     request<{ id: string } | Vehicle>(`/vehicles/${id}`, { method: "DELETE" }).finally(() => invalidate("/vehicles")),
   reactivateVehicle: (id: string) =>
     request<Vehicle>(`/vehicles/${id}/reactivate`, { method: "POST" }).finally(() => invalidate("/vehicles")),
+  listVehicleDocuments: (vehicleId: string) =>
+    cachedRequest<VehicleDocument[]>(`/vehicles/${vehicleId}/documents`, LIST_TTL),
+  createVehicleDocument: (vehicleId: string, dto: { documentType: string; documentNumber?: string; fileName?: string; fileData: string }) =>
+    request<VehicleDocument>(`/vehicles/${vehicleId}/documents`, { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate(`/vehicles/${vehicleId}/documents`)),
+
+  listRenters: () => cachedRentalRecords<RentalRenter>("renters", "/renters", LIST_TTL),
+  createRenter: (dto: { name: string; phone?: string; alternatePhone?: string; address?: string; renterType?: "individual" | "company"; notes?: string; doNotRent?: boolean }) =>
+    request<RentalRenter>("/renters", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/renters")),
+  updateRenter: (id: string, dto: { name: string; phone?: string; alternatePhone?: string; address?: string; renterType?: "individual" | "company"; notes?: string; doNotRent?: boolean }) =>
+    request<RentalRenter>(`/renters/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/renters", "/trips")),
+  deleteRenter: (id: string) =>
+    request<{ id: string }>(`/renters/${id}`, { method: "DELETE" }).finally(() => invalidate("/renters", "/trips")),
+  listRentalTrips: () => cachedRentalRecords<RentalTrip>("trips", "/trips", LIST_TTL),
+  getCachedRentalRecords: <T extends object>(
+    tenantId: string,
+    collection: RentalRecordCollection,
+  ) => readCachedRentalRecords<T>(tenantId, collection),
+  cacheRentalRecords: <T extends object>(
+    tenantId: string,
+    collection: RentalRecordCollection,
+    records: T[],
+  ) => cacheLatestRentalRecords(tenantId, collection, records),
+  listRentalTripPayments: (tripId: string) =>
+    request<RentalTripPayment[]>(`/trips/${tripId}/payments`),
+  createRentalTripPayment: (tripId: string, dto: { amount: string; paymentDate: string; paymentMode: RentalTripPayment["payment_mode"]; referenceNo?: string; notes?: string }) =>
+    request<RentalTripPayment>(`/trips/${tripId}/payments`, { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/trips", "/renters")),
+  createRentalTrip: (dto: { renterId: string; vehicleId: string; driverId?: string; selfDrive?: boolean; pickupLocation?: string; destination?: string; startsAt: string; expectedEndAt: string; finalAmount: string; paymentStatus?: "paid" | "unpaid"; advanceReceived?: string; securityDeposit?: string; paymentDate?: string; paymentMode?: string; notes?: string }) =>
+    request<RentalTrip>("/trips", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/trips", "/renters")),
+  updateRentalTripStatus: (id: string, dto: { status: "ongoing" | "completed" | "cancelled"; actualEndAt?: string; kmDriven?: string }) =>
+    request<RentalTrip>(`/trips/${id}/status`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/trips")),
+  updateRentalTrip: (id: string, dto: { renterId: string; vehicleId: string; driverId?: string; selfDrive: boolean; pickupLocation?: string; destination?: string; startsAt: string; expectedEndAt: string; finalAmount: string; advanceReceived?: string; securityDeposit?: string; notes?: string }) =>
+    request<RentalTrip>(`/trips/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/trips")),
+  deleteRentalTrip: (id: string) =>
+    request<{ id: string }>(`/trips/${id}`, { method: "DELETE" }).finally(() => invalidate("/trips")),
+  listRentalMaintenance: () => cachedRentalRecords<RentalMaintenance>("maintenance", "/maintenance", LIST_TTL),
+  createRentalMaintenance: (dto: { vehicleId: string; maintenanceType: string; maintenanceDate: string; cost: string; description?: string; status?: "in_progress" | "completed"; nextServiceDate?: string }) =>
+    request<RentalMaintenance>("/maintenance", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/maintenance", "/vehicles")),
+  updateRentalMaintenance: (id: string, dto: { vehicleId: string; maintenanceType: string; maintenanceDate: string; cost: string; description?: string; status?: "in_progress" | "completed"; nextServiceDate?: string }) =>
+    request<RentalMaintenance>(`/maintenance/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/maintenance", "/vehicles")),
+  deleteRentalMaintenance: (id: string) =>
+    request<{ id: string }>(`/maintenance/${id}`, { method: "DELETE" }).finally(() => invalidate("/maintenance", "/vehicles")),
+  updateRentalMaintenanceStatus: (id: string, status: "in_progress" | "completed") =>
+    request<RentalMaintenance>(`/maintenance/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }).finally(() => invalidate("/maintenance", "/vehicles")),
+  listRentalExpenses: (filters?: { vehicleId?: string; tripId?: string }) => {
+    if (filters?.vehicleId || filters?.tripId) {
+      const params = new URLSearchParams();
+      if (filters.vehicleId) params.set("vehicleId", filters.vehicleId);
+      if (filters.tripId) params.set("tripId", filters.tripId);
+      return request<RentalExpense[]>(`/rental-expenses?${params.toString()}`);
+    }
+    return cachedRentalRecords<RentalExpense>("expenses", "/rental-expenses", LIST_TTL);
+  },
+  createRentalExpense: (dto: { tripId?: string; vehicleId?: string; expenseDate: string; category: string; amount: string; paidBy: "owner" | "driver" | "renter"; paymentMode: string; notes?: string }) =>
+    request<RentalExpense>("/rental-expenses", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/rental-expenses", "/trips")),
+  updateRentalExpense: (id: string, dto: { tripId?: string; vehicleId?: string; expenseDate: string; category: string; amount: string; paidBy: "owner" | "driver" | "renter"; paymentMode: string; notes?: string }) =>
+    request<RentalExpense>(`/rental-expenses/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/rental-expenses", "/trips")),
+  deleteRentalExpense: (id: string) =>
+    request<{ id: string }>(`/rental-expenses/${id}`, { method: "DELETE" }).finally(() => invalidate("/rental-expenses", "/trips")),
+  listDriverPayouts: () => cachedRentalRecords<DriverPayout>("driver-payouts", "/driver-payouts", LIST_TTL),
+  createDriverPayout: (dto: { driverId: string; tripIds: string[]; periodFrom: string; periodTo: string; basePay?: string; tripAllowances?: string; advancesDeducted?: string; netPaid: string; paymentDate: string; paymentMode: string; notes?: string }) =>
+    request<DriverPayout>("/driver-payouts", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/driver-payouts")),
+  updateDriverPayout: (id: string, dto: { driverId: string; tripIds: string[]; periodFrom: string; periodTo: string; basePay?: string; tripAllowances?: string; advancesDeducted?: string; netPaid: string; paymentDate: string; paymentMode: string; notes?: string }) =>
+    request<DriverPayout>(`/driver-payouts/${id}`, { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/driver-payouts")),
+  deleteDriverPayout: (id: string) =>
+    request<{ id: string }>(`/driver-payouts/${id}`, { method: "DELETE" }).finally(() => invalidate("/driver-payouts")),
 
   // Warm the cache with reference + session data so it's ready across the app on load.
   prefetch: () => {
@@ -710,6 +1053,7 @@ export const api = {
 
   // Reports
   getDashboardKpis: () => cachedRequest<DashboardKpis>("/reports/dashboard", LIST_TTL),
+  getRentalDashboardKpis: () => cachedRequest<RentalDashboardKpis>("/reports/rental-dashboard", LIST_TTL),
   getSalesReport: (params?: { from?: string; to?: string; partyId?: string }) =>
     request<ReportInvoiceRow[]>(`/reports/sales${params ? "?" + new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([,v]) => v !== undefined)) as Record<string,string>).toString() : ""}`),
   getPurchasesReport: (params?: { from?: string; to?: string; partyId?: string }) =>
@@ -721,7 +1065,7 @@ export const api = {
     request<ReportInvoiceRow[]>(`/reports/outstanding?type=${type}`),
   getProfitLoss: (params?: { from?: string; to?: string }) =>
     request<ProfitLoss>(`/reports/profit-loss${params ? "?" + new URLSearchParams(params as Record<string,string>).toString() : ""}`),
-  getExpensesReport: (params?: { from?: string; to?: string; vehicleId?: string }) =>
+  getExpensesReport: (params?: { from?: string; to?: string; vehicleId?: string; tripId?: string }) =>
     request<{ rows: ExpenseReportRow[]; categoryTotals: { category: string; total: string }[]; vehicleTotals: { vehicle_id: string; vehicle_no: string; total: string }[] }>(
       `/reports/expenses${params ? "?" + new URLSearchParams(params as Record<string,string>).toString() : ""}`,
     ),

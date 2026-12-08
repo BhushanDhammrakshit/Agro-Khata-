@@ -46,6 +46,63 @@ export class ReportsService {
     };
   }
 
+  async getRentalDashboardKpis() {
+    const mgr = this.tenantContext.getManager();
+    const tid = this.tenantContext.getTenantIdOrThrow();
+
+    const [trips, operatingCosts, vehicles] = await Promise.all([
+      mgr.query(
+        `SELECT
+           COALESCE(SUM(final_amount) FILTER (
+             WHERE starts_at >= date_trunc('month', CURRENT_DATE)
+               AND starts_at < date_trunc('month', CURRENT_DATE) + interval '1 month'
+               AND status != 'cancelled'
+           ), 0) AS revenue_this_month,
+           COUNT(*) FILTER (
+             WHERE starts_at >= date_trunc('month', CURRENT_DATE)
+               AND starts_at < date_trunc('month', CURRENT_DATE) + interval '1 month'
+               AND status != 'cancelled'
+           )::int AS trips_this_month,
+           COUNT(*) FILTER (WHERE status = 'ongoing')::int AS active_trips,
+           COALESCE(SUM(balance_due) FILTER (WHERE status != 'cancelled'), 0) AS renter_outstanding
+         FROM rental_trips
+         WHERE tenant_id=$1`,
+        [tid],
+      ),
+      mgr.query(
+        `SELECT
+           (SELECT COALESCE(SUM(amount), 0) FROM expenses
+            WHERE tenant_id=$1
+              AND expense_date >= date_trunc('month', CURRENT_DATE)
+              AND expense_date < date_trunc('month', CURRENT_DATE) + interval '1 month')
+           + (SELECT COALESCE(SUM(cost), 0) FROM rental_maintenance
+              WHERE tenant_id=$1
+                AND maintenance_date >= date_trunc('month', CURRENT_DATE)
+                AND maintenance_date < date_trunc('month', CURRENT_DATE) + interval '1 month')
+           + (SELECT COALESCE(SUM(net_paid), 0) FROM driver_payouts
+              WHERE tenant_id=$1
+                AND payment_date >= date_trunc('month', CURRENT_DATE)
+                AND payment_date < date_trunc('month', CURRENT_DATE) + interval '1 month')
+           AS total`,
+        [tid],
+      ),
+      mgr.query(
+        `SELECT COUNT(*)::int AS count FROM vehicles
+         WHERE tenant_id=$1 AND is_active=true AND rental_status='available'`,
+        [tid],
+      ),
+    ]);
+
+    return {
+      revenueThisMonth: trips[0].revenue_this_month,
+      tripsThisMonth: trips[0].trips_this_month,
+      activeTrips: trips[0].active_trips,
+      renterOutstanding: trips[0].renter_outstanding,
+      operatingCostsThisMonth: operatingCosts[0].total,
+      availableVehicles: vehicles[0].count,
+    };
+  }
+
   async getSalesReport(from?: string, to?: string, partyId?: string) {
     const mgr = this.tenantContext.getManager();
     const tid = this.tenantContext.getTenantIdOrThrow();
@@ -192,7 +249,12 @@ export class ReportsService {
     };
   }
 
-  async getExpensesReport(from?: string, to?: string, vehicleId?: string) {
+  async getExpensesReport(
+    from?: string,
+    to?: string,
+    vehicleId?: string,
+    tripId?: string,
+  ) {
     const mgr = this.tenantContext.getManager();
     const tid = this.tenantContext.getTenantIdOrThrow();
     const params: unknown[] = [tid];
@@ -200,12 +262,14 @@ export class ReportsService {
     if (from) { params.push(from); where += ` AND e.expense_date>=$${params.length}`; }
     if (to)   { params.push(to);   where += ` AND e.expense_date<=$${params.length}`; }
     if (vehicleId) { params.push(vehicleId); where += ` AND e.vehicle_id=$${params.length}`; }
+    if (tripId) { params.push(tripId); where += ` AND e.trip_id=$${params.length}`; }
 
     const [rows, categoryTotals, vehicleTotals] = await Promise.all([
       mgr.query(
-        `SELECT e.id, e.category, e.description, e.amount, e.expense_date, e.payment_mode, e.created_at,
-                e.vehicle_id, v.vehicle_no
+        `SELECT e.id, e.category, e.description, e.notes, e.amount, e.expense_date, e.payment_mode,
+                e.paid_by, e.trip_id, t.trip_no, e.created_at, e.vehicle_id, v.vehicle_no
          FROM expenses e LEFT JOIN vehicles v ON v.id = e.vehicle_id
+         LEFT JOIN rental_trips t ON t.id=e.trip_id AND t.tenant_id=e.tenant_id
          WHERE ${where}
          ORDER BY e.expense_date DESC, e.created_at DESC`,
         params,

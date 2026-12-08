@@ -12,6 +12,11 @@ export class ReportsController {
     return this.reportsService.getDashboardKpis();
   }
 
+  @Get('rental-dashboard')
+  getRentalDashboardKpis() {
+    return this.reportsService.getRentalDashboardKpis();
+  }
+
   @Get('sales')
   getSales(@Query('from') from?: string, @Query('to') to?: string, @Query('partyId') partyId?: string) {
     return this.reportsService.getSalesReport(from, to, partyId);
@@ -43,8 +48,13 @@ export class ReportsController {
   }
 
   @Get('expenses')
-  getExpenses(@Query('from') from?: string, @Query('to') to?: string, @Query('vehicleId') vehicleId?: string) {
-    return this.reportsService.getExpensesReport(from, to, vehicleId);
+  getExpenses(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('vehicleId') vehicleId?: string,
+    @Query('tripId') tripId?: string,
+  ) {
+    return this.reportsService.getExpensesReport(from, to, vehicleId, tripId);
   }
 
   @Get('transactions')

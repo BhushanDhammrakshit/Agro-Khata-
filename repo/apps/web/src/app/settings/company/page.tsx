@@ -61,6 +61,7 @@ export default function CompanySettingsPage() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved]   = useState(false);
   const [error, setError]   = useState<string | null>(null);
+  const isRental = form.businessType === "vehicle_rental";
 
   useEffect(() => {
     api.getMyTenant().then((t) => setForm(t));
@@ -89,11 +90,17 @@ export default function CompanySettingsPage() {
   return (
     <AppShell title="Company Settings">
       <div className="mx-auto max-w-2xl">
+        <div className="mb-4 flex justify-end">
+          <a href="/register"
+            className="rounded-lg border border-emerald-600 px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50">
+            + Add Business
+          </a>
+        </div>
         <form onSubmit={handleSave} className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="mb-6 text-sm font-semibold uppercase tracking-wide text-slate-500">Business Details</h2>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            {fields.map(({ key, label, type, placeholder }) => (
+            {fields.filter(({ key }) => !(isRental && key === "fssaiNo")).map(({ key, label, type, placeholder }) => (
               key === "termsConditions" ? (
                 <div key={key} className="sm:col-span-2">
                   <label className="mb-1.5 block text-sm font-medium text-slate-700">{label}</label>

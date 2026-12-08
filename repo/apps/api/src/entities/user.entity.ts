@@ -1,4 +1,5 @@
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import type { BusinessType } from './tenant.entity';
 
 export enum UserRole {
   OWNER = 'owner',
@@ -8,6 +9,7 @@ export enum UserRole {
 
 @Entity('users')
 export class User {
+  businessType?: BusinessType;
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
@@ -35,6 +37,9 @@ export class User {
 
   @Column({ name: 'last_login_at', type: 'timestamptz', nullable: true })
   lastLoginAt?: Date;
+
+  @Column({ name: 'last_active_tenant_id', nullable: true })
+  lastActiveTenantId?: string;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

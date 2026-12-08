@@ -4,7 +4,7 @@ import * as bcrypt from 'bcrypt';
 import { DataSource } from 'typeorm';
 import { TenantContextService } from '../common/tenant-context/tenant-context.service';
 import { AuditLogService } from '../common/audit/audit-log.service';
-import { Tenant } from '../entities/tenant.entity';
+import { BusinessType, Tenant } from '../entities/tenant.entity';
 import { User, UserRole } from '../entities/user.entity';
 import { RegisterTenantDto } from './dto/register-tenant.dto';
 import { UpdateTenantDto } from './dto/update-tenant.dto';
@@ -30,6 +30,10 @@ export class TenantsService {
           contactPhone: dto.ownerPhone,
           contactEmail: dto.contactEmail,
           pan: dto.pan,
+          businessType: dto.businessType ?? BusinessType.RETAIL,
+          rentalInvoicePrefix: dto.businessType === BusinessType.VEHICLE_RENTAL
+            ? (dto.rentalInvoicePrefix?.trim() || 'TRIP-')
+            : undefined,
         }),
       );
 
@@ -43,6 +47,27 @@ export class TenantsService {
           role: UserRole.OWNER,
         }),
       );
+
+      if (tenant.businessType === BusinessType.VEHICLE_RENTAL) {
+        await manager.query(
+          `INSERT INTO rental_settings
+            (tenant_id, default_pricing_unit, gst_enabled, gst_rate, reminder_lead_days, invoice_terms)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (tenant_id) DO UPDATE SET
+             default_pricing_unit = EXCLUDED.default_pricing_unit,
+             gst_enabled = EXCLUDED.gst_enabled,
+             gst_rate = EXCLUDED.gst_rate,
+             reminder_lead_days = EXCLUDED.reminder_lead_days`,
+          [
+            tenant.id,
+            dto.defaultPricingUnit ?? 'per_day',
+            dto.gstEnabled ?? false,
+            dto.gstRate ?? 0,
+            dto.reminderLeadDays ?? 30,
+            dto.address ? null : null,
+          ],
+        );
+      }
 
       const auditRepo = manager.getRepository(AuditLog);
       await auditRepo.save([
