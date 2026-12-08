@@ -32,6 +32,8 @@ type Field = { key: string; label: string; type?: string; options?: [string, str
 type QuickCreateEntity = "renter" | "vehicle" | "driver";
 type NewTripEntityField = "renterId" | "vehicleId" | "driverId";
 
+const EXPENSES_PER_PAGE = 15;
+
 function SearchableSelect({
   id,
   value,
@@ -232,6 +234,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
   const [maintenance, setMaintenance] = useState<RentalMaintenance[]>([]);
   const [payouts, setPayouts] = useState<DriverPayout[]>([]);
   const [expenses, setExpenses] = useState<RentalExpense[]>([]);
+  const [expensePage, setExpensePage] = useState(1);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -281,6 +284,12 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
     loadCapacity: "",
     licenceNo: "",
   });
+  const expensePageCount = Math.max(1, Math.ceil(expenses.length / EXPENSES_PER_PAGE));
+  const currentExpensePage = Math.min(expensePage, expensePageCount);
+  const visibleExpenses = expenses.slice(
+    (currentExpensePage - 1) * EXPENSES_PER_PAGE,
+    currentExpensePage * EXPENSES_PER_PAGE,
+  );
 
   const load = useCallback(async () => {
     await Promise.resolve();
@@ -763,6 +772,33 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
               </div>
             );
           }
+          if (targetResource === "expenses" && field.key === "vehicleId") {
+            return (
+              <div key={field.key} className="block text-sm font-medium text-slate-700">
+                <label htmlFor="expense-vehicle-picker" className="mb-1.5 block">{field.label}</label>
+                <div className="flex items-start gap-2">
+                  <SearchableSelect
+                    id="expense-vehicle-picker"
+                    value={form.vehicleId}
+                    options={optionsFor(field, targetResource)}
+                    placeholder={`Search ${field.label.toLowerCase()}…`}
+                    onChange={(value) => set("vehicleId", value)}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Add new vehicle"
+                    title="Add new vehicle"
+                    onClick={() => openQuickCreate("vehicle")}
+                    className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center border border-[var(--color-border)] bg-[var(--color-paper-light)] text-[var(--color-ink-soft)] hover:border-[var(--color-accent)] hover:text-[var(--color-ink)]"
+                  >
+                    <svg viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5" aria-hidden="true">
+                      <path fillRule="evenodd" d="M10 3a1 1 0 0 1 1 1v5h5a1 1 0 1 1 0 2h-5v5a1 1 0 1 1-2 0v-5H4a1 1 0 1 1 0-2h5V4a1 1 0 0 1 1-1Z" clipRule="evenodd" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            );
+          }
           const isTripEntity = targetResource === "trips" && ["renterId", "vehicleId", "driverId"].includes(field.key);
           if (isTripEntity) {
             const entity: QuickCreateEntity = field.key === "renterId" ? "renter" : field.key === "vehicleId" ? "vehicle" : "driver";
@@ -973,6 +1009,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
       setEditingRecord(null);
       setEditingTripId(null);
       setResourceFormOpen(false);
+      if (formResource === "expenses") setExpensePage(1);
       if (resource === "trips") setShowTripForm(false);
       setAddingCategory(false);
       setCategoryDraft("");
@@ -1171,7 +1208,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
             })}
             {resource === "trips" && !trips.length && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No trips yet.</p>}
 
-            {resource === "expenses" && expenses.map((expense) => (
+            {resource === "expenses" && visibleExpenses.map((expense) => (
               <article key={expense.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -1323,7 +1360,7 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
             {resource === "expenses" && (
               <table className="w-full border-collapse text-sm">
                 <thead><tr>{["Date", "Category", "Trip", "Vehicle", "Amount", "Paid by", "Payment method", "Notes", "Actions"].map((x) => <th key={x} className={thClass}>{x}</th>)}</tr></thead>
-                <tbody>{expenses.map((e) => <tr key={e.id}>
+                <tbody>{visibleExpenses.map((e) => <tr key={e.id}>
                   <td className={tdClass}>{e.expense_date}</td><td className={tdClass}>{e.category}</td>
                   <td className={tdClass}>{e.trip_no ?? "—"}</td><td className={tdClass}>{e.vehicle_no ?? "—"}</td>
                   <td className={tdClass}>{formatAmount(e.amount)}</td><td className={tdClass}>{e.paid_by === "owner" ? "Business" : e.paid_by}</td>
@@ -1369,6 +1406,22 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
               </table>
             )}
           </div>
+          {resource === "expenses" && expenses.length > EXPENSES_PER_PAGE && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-slate-500">
+                Showing {(currentExpensePage - 1) * EXPENSES_PER_PAGE + 1}–{Math.min(currentExpensePage * EXPENSES_PER_PAGE, expenses.length)} of {expenses.length}
+              </p>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="secondary" disabled={currentExpensePage <= 1} onClick={() => setExpensePage(currentExpensePage - 1)}>
+                  Previous
+                </Button>
+                <span className="text-sm text-slate-600">Page {currentExpensePage} of {expensePageCount}</span>
+                <Button type="button" variant="secondary" disabled={currentExpensePage >= expensePageCount} onClick={() => setExpensePage(currentExpensePage + 1)}>
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
           </>
         )}
       </div>
