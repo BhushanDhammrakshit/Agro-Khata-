@@ -844,6 +844,8 @@ export const api = {
   getMyTenant: () => cachedRequest<TenantSummary>("/tenants/me", SESSION_TTL),
   updateMyTenant: (dto: Partial<TenantSummary>) =>
     request<TenantSummary>("/tenants/me", { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/tenants/me")),
+  disableMyTenant: () =>
+    request<{ message: string }>("/tenants/me/disable", { method: "POST" }).finally(() => invalidate("/tenants/me")),
 
   getAuditLogs: () => request<AuditLogEntry[]>("/audit-logs"),
 

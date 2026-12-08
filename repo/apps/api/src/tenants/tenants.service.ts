@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { DataSource } from 'typeorm';
@@ -108,5 +108,35 @@ export class TenantsService {
     const after = await manager.getRepository(Tenant).findOneByOrFail({ id: tenantId });
     await this.auditLog.record({ action: 'tenant.updated', entityType: 'tenant', entityId: tenantId, before, after });
     return after;
+  }
+
+  async disableMyTenant(userId: string): Promise<{ message: string }> {
+    const tenantId = this.tenantContext.getTenantIdOrThrow();
+    return this.registrationDataSource.transaction(async (manager) => {
+      const tenantRepo = manager.getRepository(Tenant);
+      const before = await tenantRepo.findOneByOrFail({ id: tenantId });
+      if (!before.isActive) {
+        throw new ConflictException('This company is already disabled.');
+      }
+
+      await tenantRepo.update(tenantId, { isActive: false });
+      const after = await tenantRepo.findOneByOrFail({ id: tenantId });
+      const auditRepo = manager.getRepository(AuditLog);
+      await auditRepo.save(
+        auditRepo.create({
+          tenantId,
+          userId,
+          action: 'tenant.disabled',
+          entityType: 'tenant',
+          entityId: tenantId,
+          beforeData: before,
+          afterData: after,
+        }),
+      );
+
+      return {
+        message: 'Company disabled. Contact a superadmin to restore access.',
+      };
+    });
   }
 }

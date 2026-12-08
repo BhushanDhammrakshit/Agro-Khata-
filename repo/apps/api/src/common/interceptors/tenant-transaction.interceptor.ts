@@ -3,10 +3,12 @@ import {
   ExecutionContext,
   Injectable,
   NestInterceptor,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { Observable, from } from 'rxjs';
 import { TenantContextService } from '../tenant-context/tenant-context.service';
+import { Tenant } from '../../entities/tenant.entity';
 
 /**
  * Wraps every HTTP request in a single DB transaction (one pooled connection
@@ -39,7 +41,21 @@ export class TenantTransactionInterceptor implements NestInterceptor {
         { tenantId, userId: req.user?.sub, manager: queryRunner.manager },
         async () => {
           if (tenantId) {
-            await queryRunner.manager.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+            await queryRunner.manager.query(
+              `SELECT set_config('app.tenant_id', $1, true)`,
+              [tenantId],
+            );
+            const tenant = await queryRunner.manager
+              .getRepository(Tenant)
+              .findOne({
+                select: { id: true, isActive: true },
+                where: { id: tenantId },
+              });
+            if (!tenant?.isActive) {
+              throw new UnauthorizedException(
+                'This company is disabled. Contact a superadmin to restore access.',
+              );
+            }
           }
           return firstValueFromObservable(next.handle());
         },

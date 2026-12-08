@@ -54,6 +54,9 @@ export class AuthService {
     password: string,
     longLived = false,
   ): Promise<{ accessToken: string; user: Partial<User> & { hasPassword: boolean } }> {
+    if (!(await this.isTenantActive(tenantId))) {
+      throw new UnauthorizedException('Invalid company, email, or password.');
+    }
     const manager = this.tenantContext.getManager();
     await this.tenantContext.setTenantId(tenantId);
     const user = await manager
@@ -79,6 +82,11 @@ export class AuthService {
       throw new BadRequestException('Select a company before requesting an OTP.');
     }
     const selectedTenantId = tenantId ?? companies[0]?.tenantId;
+    if (selectedTenantId && !(await this.isTenantActive(selectedTenantId))) {
+      throw new NotFoundException(
+        'No account found for this email address. Register your company first.',
+      );
+    }
     if (selectedTenantId) {
       await this.tenantContext.setTenantId(selectedTenantId);
     }
@@ -124,6 +132,9 @@ export class AuthService {
     if (!selectedTenantId) {
       throw new BadRequestException('Select a company before verifying an OTP.');
     }
+    if (!(await this.isTenantActive(selectedTenantId))) {
+      throw new UnauthorizedException('Invalid email or OTP.');
+    }
     await this.tenantContext.setTenantId(selectedTenantId);
     const user = await manager.getRepository(User).findOne({
       where: { email, tenantId: selectedTenantId, isActive: true },
@@ -167,6 +178,11 @@ export class AuthService {
     tenantId: string,
     longLived = false,
   ): Promise<{ accessToken: string; user: Partial<User> & { hasPassword: boolean } }> {
+    if (!(await this.isTenantActive(tenantId))) {
+      throw new UnauthorizedException(
+        'You do not have access to that company.',
+      );
+    }
     const target = await this.preAuthDataSource.manager
       .getRepository(User)
       .findOne({ where: { email, tenantId, isActive: true } });
@@ -176,6 +192,16 @@ export class AuthService {
     await this.tenantContext.setTenantId(tenantId);
     await this.tenantContext.getManager().getRepository(User).update(target.id, { lastActiveTenantId: tenantId });
     return this.completeLogin(target, longLived);
+  }
+
+  private async isTenantActive(tenantId: string): Promise<boolean> {
+    const tenant = await this.preAuthDataSource.manager
+      .getRepository(Tenant)
+      .findOne({
+        select: { id: true, isActive: true },
+        where: { id: tenantId },
+      });
+    return tenant?.isActive ?? false;
   }
 
   private async completeLogin(
