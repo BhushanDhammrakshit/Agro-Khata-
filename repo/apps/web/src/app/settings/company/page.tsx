@@ -1,8 +1,11 @@
 ﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { api, TenantSummary } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useAppUser } from "@/lib/AppUserContext";
 
 const fields: { key: keyof TenantSummary; label: string; type?: string; placeholder?: string }[] = [
   { key: "name",            label: "Company Name",       placeholder: "Khushal Agro Mall" },
@@ -57,8 +60,12 @@ function ImageUploadField({
 }
 
 export default function CompanySettingsPage() {
+  const router = useRouter();
+  const { me, setMe, setCompanies } = useAppUser();
   const [form, setForm] = useState<Partial<TenantSummary>>({});
   const [saving, setSaving] = useState(false);
+  const [disabling, setDisabling] = useState(false);
+  const [confirmingDisable, setConfirmingDisable] = useState(false);
   const [saved, setSaved]   = useState(false);
   const [error, setError]   = useState<string | null>(null);
   const isRental = form.businessType === "vehicle_rental";
@@ -84,6 +91,29 @@ export default function CompanySettingsPage() {
       setError(err instanceof Error ? err.message : "Failed to save.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleDisable() {
+    setDisabling(true);
+    setError(null);
+    try {
+      await api.disableMyTenant();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to disable company.");
+      setDisabling(false);
+      setConfirmingDisable(false);
+      return;
+    }
+
+    try {
+      await api.logout();
+    } catch {
+      // The disabled-company guard rejects this session even if cookie cleanup fails.
+    } finally {
+      setMe(null);
+      setCompanies([]);
+      router.replace("/login");
     }
   }
 
@@ -141,7 +171,32 @@ export default function CompanySettingsPage() {
             {saving ? "Saving…" : "Save Settings"}
           </button>
         </form>
+
+        {me?.role === "owner" && (
+          <section className="mt-6 rounded-xl border border-red-200 bg-white p-6 shadow-sm">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-red-700">Disable company</h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Disabling blocks access for everyone in this company, including you. Only a superadmin can restore access.
+            </p>
+            <button type="button" disabled={disabling || saving}
+              onClick={() => { setError(null); setConfirmingDisable(true); }}
+              className="mt-4 cursor-pointer rounded-lg border border-red-600 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50">
+              Disable Company
+            </button>
+          </section>
+        )}
       </div>
+      <ConfirmDialog
+        open={confirmingDisable}
+        title="Disable this company?"
+        message="All company users, including you, will lose access. Only a superadmin can reactivate the company."
+        confirmLabel={disabling ? "Disabling…" : "Disable company"}
+        cancelLabel="Cancel"
+        danger
+        busy={disabling}
+        onConfirm={handleDisable}
+        onCancel={() => setConfirmingDisable(false)}
+      />
     </AppShell>
   );
 }

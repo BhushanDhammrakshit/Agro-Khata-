@@ -6,6 +6,8 @@ import { UpdateTenantDto } from './dto/update-tenant.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { UserRole } from '../entities/user.entity';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 
 @Controller('tenants')
 export class TenantsController {
@@ -27,5 +29,12 @@ export class TenantsController {
   @Roles(UserRole.OWNER)
   updateMyTenant(@Body() dto: UpdateTenantDto) {
     return this.tenantsService.updateMyTenant(dto);
+  }
+
+  @Post('me/disable')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.OWNER)
+  disableMyTenant(@CurrentUser() user: AuthenticatedUser) {
+    return this.tenantsService.disableMyTenant(user.sub);
   }
 }
