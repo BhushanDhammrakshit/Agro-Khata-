@@ -243,8 +243,28 @@ export interface TenantSummary {
   signatureUrl?: string;
   defaultLanguage: string;
   businessType: "retail" | "vehicle_rental";
+  subscriptionPlan?: "starter" | "growth" | "pro";
+  subscriptionStatus?: "trial" | "active" | "past_due" | "cancelled" | "suspended";
+  trialStartedAt?: string | null;
+  trialEndsAt?: string | null;
+  currentPeriodEnd?: string | null;
   rentalInvoicePrefix?: string;
   nextRentalInvoiceSeq?: string;
+}
+
+export interface SubscriptionSummary {
+  planCode: "starter" | "growth" | "pro";
+  planName: string;
+  status: "trial" | "active" | "past_due" | "cancelled" | "suspended";
+  trialStartedAt: string | null;
+  trialEndsAt: string | null;
+  currentPeriodEnd: string | null;
+  limits: {
+    users: number;
+    monthlyInvoices: number | null;
+    vehicles: number | null;
+  };
+  usage: { users: number; vehicles: number; invoicesThisMonth: number };
 }
 
 export interface DashboardKpis {
@@ -831,6 +851,7 @@ export const api = {
     ownerEmail: string;
     password: string;
     businessType?: "retail" | "vehicle_rental";
+    subscriptionPlan?: "starter" | "growth" | "pro";
     rentalInvoicePrefix?: string;
     defaultPricingUnit?: "per_day" | "per_km" | "per_hour" | "fixed_package";
     gstEnabled?: boolean;
@@ -842,6 +863,7 @@ export const api = {
   }),
 
   getMyTenant: () => cachedRequest<TenantSummary>("/tenants/me", SESSION_TTL),
+  getMySubscription: () => request<SubscriptionSummary>("/subscriptions/me"),
   updateMyTenant: (dto: Partial<TenantSummary>) =>
     request<TenantSummary>("/tenants/me", { method: "PATCH", body: JSON.stringify(dto) }).finally(() => invalidate("/tenants/me")),
   disableMyTenant: () =>

@@ -33,6 +33,9 @@ bills used only as reference during design) — nothing in `Data/` is pushed her
   — adds missing `parties`/`sales_invoices` columns (PAN, FSSAI no., shipping address,
   invoice/PO numbering, driver/vehicle/PO reference fields) and creates the `drivers` and
   `vehicles` tables, which had full app modules but no schema definition. Idempotent.
+- [docs/migration-026-subscriptions-and-trials.sql](docs/migration-026-subscriptions-and-trials.sql)
+  — adds Starter/Growth/Pro plan and trial fields. Existing tenants remain active on Growth;
+  new registrations receive a 30-day trial.
 - [docs/wireframes.md](docs/wireframes.md) — original MVP page/screen list (predates this
   restructure; some screens no longer match the current app).
 - [docs/seed.sql](docs/seed.sql) — demo data for the **old** Vendor Bill/Farmer Entry
@@ -46,6 +49,9 @@ bills used only as reference during design) — nothing in `Data/` is pushed her
    [docs/migration-003-platform-admins.sql](docs/migration-003-platform-admins.sql),
    [docs/migration-004-tenant-branding.sql](docs/migration-004-tenant-branding.sql), then
    [docs/migration-005-drivers-vehicles-and-fixes.sql](docs/migration-005-drivers-vehicles-and-fixes.sql).
+   Run all later required numbered migrations in order, followed by
+   [docs/migration-026-subscriptions-and-trials.sql](docs/migration-026-subscriptions-and-trials.sql)
+   before deploying the subscription-enabled API.
 2. Backend: `cd apps/api`, copy `.env.example` to `.env` and fill in DB/JWT values, then
    `npm install` (if not already) and `npm run start:dev`. Runs on `http://localhost:3001`,
    API mounted under `/api`.
@@ -71,6 +77,10 @@ bills used only as reference during design) — nothing in `Data/` is pushed her
 - **Expenses** (`/expenses`) — simple categorized expense tracking.
 - **Stock Ledger** — append-only movement log (`stock_ledger` table) written on every
   sales/purchase invoice; `items.currentStock` is the running total.
+- **Plans and trial** — new businesses start with a 30-day trial of their selected plan.
+  Expired trials remain readable but cannot be changed. Starter limits invoice creation,
+  active users and active vehicles; Growth and Pro have higher user limits. Payment
+  collection and automatic renewals are not yet integrated.
 
 ### Explicitly out of scope (by design, not oversight)
 

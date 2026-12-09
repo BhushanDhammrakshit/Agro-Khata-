@@ -6,12 +6,14 @@ import { Vehicle } from '../entities/vehicle.entity';
 import { Expense } from '../entities/expense.entity';
 import { SalesInvoice } from '../entities/sales-invoice.entity';
 import { CreateVehicleDto, UpdateVehicleDto } from './dto/vehicle.dto';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 
 @Injectable()
 export class VehiclesService {
   constructor(
     private readonly tenantContext: TenantContextService,
     private readonly auditLog: AuditLogService,
+    private readonly subscriptions: SubscriptionsService,
   ) {}
 
   // Ids referenced by any expense or sales invoice — these can only be deactivated, never hard-deleted.
@@ -38,6 +40,7 @@ export class VehiclesService {
   async create(dto: CreateVehicleDto): Promise<Vehicle> {
     const mgr = this.tenantContext.getManager();
     const tenantId = this.tenantContext.getTenantIdOrThrow();
+    await this.subscriptions.assertCanAddVehicle();
     const repo = mgr.getRepository(Vehicle);
     const existing = await repo.findOne({ where: { tenantId, vehicleNo: dto.vehicleNo } });
     if (existing) throw new ConflictException('Vehicle number already registered.');

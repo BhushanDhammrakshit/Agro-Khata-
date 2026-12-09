@@ -1,7 +1,11 @@
 import { IsBoolean, IsEmail, IsEnum, IsOptional, IsPhoneNumber, IsString, MinLength, IsNumber, Min, Max } from 'class-validator';
-import { BusinessType } from '../../entities/tenant.entity';
+import { BusinessType, SubscriptionPlan } from '../../entities/tenant.entity';
 
 export class RegisterTenantDto {
+  @IsOptional()
+  @IsEnum(SubscriptionPlan)
+  subscriptionPlan?: SubscriptionPlan;
+
   @IsOptional()
   @IsEnum(BusinessType)
   businessType?: BusinessType;

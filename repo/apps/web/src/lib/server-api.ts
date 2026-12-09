@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import type {
   AuthUser, TenantSummary, DashboardKpis, RentalDashboardKpis, Invoice, Party, PartyType,
-  Item, Expense, Driver, Vehicle,
+  Item, Expense, Driver, Vehicle, SubscriptionSummary,
 } from "./api";
 
 const API_URL = (
@@ -32,6 +32,7 @@ async function serverGet<T>(path: string): Promise<T> {
 export const serverApi = {
   getMe:             () => serverGet<AuthUser>("/auth/me"),
   getMyTenant:       () => serverGet<TenantSummary>("/tenants/me"),
+  getMySubscription: () => serverGet<SubscriptionSummary>("/subscriptions/me"),
   getDashboardKpis:  () => serverGet<DashboardKpis>("/reports/dashboard"),
   getRentalDashboardKpis: () => serverGet<RentalDashboardKpis>("/reports/rental-dashboard"),
   listSalesInvoices: () => serverGet<Invoice[]>("/sales-invoices"),

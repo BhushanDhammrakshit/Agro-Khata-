@@ -83,6 +83,7 @@ const SETTINGS_ITEMS = [
   { href: "/settings/company",   label: "Company"   },
   { href: "/settings/team",      label: "Team"      },
   { href: "/settings/audit-log", label: "Audit Log" },
+  { href: "/settings/billing",   label: "Plan & Billing" },
 ];
 
 const RENTAL_NAV_ITEMS: NavItem[] = [

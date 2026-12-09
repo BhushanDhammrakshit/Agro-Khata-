@@ -4,12 +4,13 @@ import * as bcrypt from 'bcrypt';
 import { DataSource } from 'typeorm';
 import { TenantContextService } from '../common/tenant-context/tenant-context.service';
 import { AuditLogService } from '../common/audit/audit-log.service';
-import { BusinessType, Tenant } from '../entities/tenant.entity';
+import { BusinessType, SubscriptionPlan, SubscriptionStatus, Tenant } from '../entities/tenant.entity';
 import { User, UserRole } from '../entities/user.entity';
 import { RegisterTenantDto } from './dto/register-tenant.dto';
 import { UpdateTenantDto } from './dto/update-tenant.dto';
 import { AuditLog } from '../entities/audit-log.entity';
 import { SUPERADMIN_CONNECTION } from '../superadmin/superadmin-database.module';
+import { TRIAL_DURATION_DAYS } from '../subscriptions/plan-catalog';
 
 @Injectable()
 export class TenantsService {
@@ -21,6 +22,9 @@ export class TenantsService {
 
   async register(dto: RegisterTenantDto): Promise<{ tenant: Tenant; owner: Partial<User> }> {
     const passwordHash = await bcrypt.hash(dto.password, 12);
+    const trialStartedAt = new Date();
+    const trialEndsAt = new Date(trialStartedAt);
+    trialEndsAt.setUTCDate(trialEndsAt.getUTCDate() + TRIAL_DURATION_DAYS);
     return this.registrationDataSource.transaction(async (manager) => {
       const tenant = await manager.getRepository(Tenant).save(
         manager.getRepository(Tenant).create({
@@ -31,6 +35,10 @@ export class TenantsService {
           contactEmail: dto.contactEmail,
           pan: dto.pan,
           businessType: dto.businessType ?? BusinessType.RETAIL,
+          subscriptionPlan: dto.subscriptionPlan ?? SubscriptionPlan.GROWTH,
+          subscriptionStatus: SubscriptionStatus.TRIAL,
+          trialStartedAt,
+          trialEndsAt,
           rentalInvoicePrefix: dto.businessType === BusinessType.VEHICLE_RENTAL
             ? (dto.rentalInvoicePrefix?.trim() || 'TRIP-')
             : undefined,

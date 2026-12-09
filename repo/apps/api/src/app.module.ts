@@ -27,6 +27,7 @@ import { TransactionsModule } from './transactions/transactions.module';
 import { ContactModule } from './contact/contact.module';
 import { BackupModule } from './backup/backup.module';
 import { RentalModule } from './rental/rental.module';
+import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { RentalModule } from './rental/rental.module';
     ContactModule,
     BackupModule,
     RentalModule,
+    SubscriptionsModule,
   ],
   controllers: [AppController],
   providers: [

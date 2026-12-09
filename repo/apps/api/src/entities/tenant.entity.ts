@@ -5,6 +5,20 @@ export enum BusinessType {
   VEHICLE_RENTAL = 'vehicle_rental',
 }
 
+export enum SubscriptionPlan {
+  STARTER = 'starter',
+  GROWTH = 'growth',
+  PRO = 'pro',
+}
+
+export enum SubscriptionStatus {
+  TRIAL = 'trial',
+  ACTIVE = 'active',
+  PAST_DUE = 'past_due',
+  CANCELLED = 'cancelled',
+  SUSPENDED = 'suspended',
+}
+
 @Entity('tenants')
 export class Tenant {
   @PrimaryGeneratedColumn('uuid')
@@ -60,6 +74,21 @@ export class Tenant {
 
   @Column({ name: 'business_type', type: 'enum', enum: BusinessType, enumName: 'business_type', default: BusinessType.RETAIL })
   businessType: BusinessType;
+
+  @Column({ name: 'subscription_plan', type: 'varchar', length: 20, default: SubscriptionPlan.GROWTH })
+  subscriptionPlan: SubscriptionPlan;
+
+  @Column({ name: 'subscription_status', type: 'varchar', length: 20, default: SubscriptionStatus.ACTIVE })
+  subscriptionStatus: SubscriptionStatus;
+
+  @Column({ name: 'trial_started_at', type: 'timestamptz', nullable: true })
+  trialStartedAt?: Date;
+
+  @Column({ name: 'trial_ends_at', type: 'timestamptz', nullable: true })
+  trialEndsAt?: Date;
+
+  @Column({ name: 'current_period_end', type: 'timestamptz', nullable: true })
+  currentPeriodEnd?: Date;
 
   @Column({ name: 'rental_invoice_prefix', nullable: true })
   rentalInvoicePrefix?: string;

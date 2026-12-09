@@ -14,6 +14,7 @@ import { useAppUser } from "@/lib/AppUserContext";
 
 const initialForm = {
   businessType: "retail" as "retail" | "vehicle_rental",
+  subscriptionPlan: "growth" as "starter" | "growth" | "pro",
   companyName: "",
   legalName: "",
   address: "",
@@ -42,6 +43,13 @@ export default function RegisterPage() {
   // another company" from the sidebar) — the standalone landing-page flow has
   // no `me` yet, so those fields stay blank. Still fully editable either way.
   useEffect(() => {
+    const requestedPlan = new URLSearchParams(window.location.search).get("plan");
+    if (requestedPlan === "starter" || requestedPlan === "growth" || requestedPlan === "pro") {
+      setForm((current) => ({ ...current, subscriptionPlan: requestedPlan }));
+    }
+  }, []);
+
+  useEffect(() => {
     if (!me) return;
     setForm((f) => ({
       ...f,
@@ -65,6 +73,7 @@ export default function RegisterPage() {
     try {
       await api.registerTenant({
         businessType: form.businessType,
+        subscriptionPlan: form.subscriptionPlan,
         companyName: form.companyName,
         legalName: form.legalName,
         address: form.address || undefined,
@@ -120,6 +129,19 @@ export default function RegisterPage() {
                 <option value="retail">Retail / Agro Mall</option>
                 <option value="vehicle_rental">Vehicle Rental</option>
               </select>
+            </fieldset>
+            <fieldset className="flex flex-col gap-3">
+              <legend className="mb-1 text-sm font-semibold text-slate-700">Choose your 30-day free trial plan</legend>
+              <select
+                value={form.subscriptionPlan}
+                onChange={(e) => update("subscriptionPlan", e.target.value as typeof initialForm.subscriptionPlan)}
+                className={inputClass}
+              >
+                <option value="starter">Starter — ₹699/month</option>
+                <option value="growth">Growth — ₹1,499/month</option>
+                <option value="pro">Pro — ₹2,999/month</option>
+              </select>
+              <p className="text-xs text-slate-500">No payment details required. You can contact us to continue after your trial.</p>
             </fieldset>
             <div className="grid gap-5 md:grid-cols-2 md:gap-8">
               <fieldset className="flex flex-col gap-3">

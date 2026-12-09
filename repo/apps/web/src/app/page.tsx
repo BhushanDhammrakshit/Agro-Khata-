@@ -32,6 +32,7 @@ export default function Home() {
           <nav className="desktop-nav" aria-label="Main navigation">
             <Link href="#features">Features</Link>
             <Link href="#how-it-works">How it works</Link>
+            <Link href="/pricing">Pricing</Link>
             <Link href="/contact?type=contact">Support</Link>
           </nav>
           <div className="header-actions">
@@ -178,6 +179,7 @@ export default function Home() {
           </Link>
           <p>Billing and ledger software for agro traders, mandis and vendors.</p>
           <div className="footer-links">
+            <Link href="/pricing">Pricing</Link>
             <Link href="/login">Log in</Link>
             <Link href="/contact?type=contact">Contact</Link>
             <Link href="/contact?type=feedback">Feedback</Link>

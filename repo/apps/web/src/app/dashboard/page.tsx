@@ -7,6 +7,9 @@ import { formatCompactINR, formatINR } from "@/lib/currency";
 export default async function DashboardPage() {
   const tenant = await serverApi.getMyTenant().catch((err) => { if (err?.status === 401) redirect("/login"); return null; });
   const isRental = tenant?.businessType === "vehicle_rental";
+  const trialDaysRemaining = tenant?.subscriptionStatus === "trial" && tenant.trialEndsAt
+    ? Math.max(0, Math.ceil((new Date(tenant.trialEndsAt).getTime() - Date.now()) / 86_400_000))
+    : null;
   const [kpis, rentalKpis] = await Promise.all([
     isRental ? Promise.resolve(null) : serverApi.getDashboardKpis().catch(() => null),
     isRental ? serverApi.getRentalDashboardKpis().catch(() => null) : Promise.resolve(null),
@@ -46,6 +49,17 @@ export default async function DashboardPage() {
 
   return (
     <AppShell title="Dashboard" tenantName={tenant?.name}>
+
+      {trialDaysRemaining !== null && (
+        <div className={`mb-6 flex flex-wrap items-center justify-between gap-3 border p-4 text-sm ${trialDaysRemaining === 0 ? "border-red-300 bg-red-50 text-red-900" : "border-amber-300 bg-amber-50 text-amber-950"}`}>
+          <p>
+            {trialDaysRemaining === 0
+              ? "Your free trial has ended. Your data is read-only until your plan is activated."
+              : `Your ${tenant?.subscriptionPlan ?? "Growth"} plan trial has ${trialDaysRemaining} day${trialDaysRemaining === 1 ? "" : "s"} remaining.`}
+          </p>
+          <Link href="/settings/billing" className="font-bold underline underline-offset-2">Plan & billing</Link>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         {kpiCards.map((c) => (

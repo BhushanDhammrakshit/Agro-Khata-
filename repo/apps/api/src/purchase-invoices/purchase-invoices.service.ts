@@ -15,12 +15,14 @@ import { CreatePurchaseInvoiceDto } from './dto/create-purchase-invoice.dto';
 import { UpdatePurchaseInvoiceDto } from './dto/update-purchase-invoice.dto';
 import { CreatePaymentDto } from '../common/dto/create-payment.dto';
 import { PaySupplierDto } from './dto/pay-supplier.dto';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 
 @Injectable()
 export class PurchaseInvoicesService {
   constructor(
     private readonly tenantContext: TenantContextService,
     private readonly auditLog: AuditLogService,
+    private readonly subscriptions: SubscriptionsService,
   ) {}
 
   async list(partyId?: string, status?: InvoiceStatus): Promise<(PurchaseInvoice & { partyName: string })[]> {
@@ -57,6 +59,7 @@ export class PurchaseInvoicesService {
     const manager = this.tenantContext.getManager();
     const tenantId = this.tenantContext.getTenantIdOrThrow();
     const userId = this.tenantContext.getUserId();
+    await this.subscriptions.assertCanCreateInvoice();
 
     const party = await manager.getRepository(Party).findOne({ where: { id: dto.partyId, tenantId } });
     if (!party) {

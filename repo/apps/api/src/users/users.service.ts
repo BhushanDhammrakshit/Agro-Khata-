@@ -8,6 +8,7 @@ import { User, UserRole } from '../entities/user.entity';
 import { Tenant } from '../entities/tenant.entity';
 import { InviteUserDto } from './dto/invite-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 
 @Injectable()
 export class UsersService {
@@ -18,6 +19,7 @@ export class UsersService {
     private readonly auditLog: AuditLogService,
     private readonly mail: MailService,
     private readonly config: ConfigService,
+    private readonly subscriptions: SubscriptionsService,
   ) {}
 
   async findById(id: string): Promise<User> {
@@ -49,6 +51,7 @@ export class UsersService {
   async invite(dto: InviteUserDto): Promise<User> {
     const manager = this.tenantContext.getManager();
     const tenantId = this.tenantContext.getTenantIdOrThrow();
+    await this.subscriptions.assertCanInviteUser();
 
     const existing = await manager.getRepository(User).findOne({ where: { email: dto.email } });
     if (existing) {
