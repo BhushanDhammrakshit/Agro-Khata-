@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/Button";
 import { inputClass } from "@/components/ui/styles";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { PartyCombobox } from "@/components/QuickAddParty";
+import { QuickAddDriverButton } from "@/components/QuickAddDriver";
+import { QuickAddVehicleButton } from "@/components/QuickAddVehicle";
 import { ItemCombobox } from "@/components/ItemCombobox";
 import { NameCombobox } from "@/components/NameCombobox";
 
@@ -218,41 +220,61 @@ export default function EditSalesInvoicePage({ params }: { params: Promise<{ id:
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-slate-700">Driver</label>
-                <NameCombobox
-                  entities={drivers.filter((d) => d.isActive || d.id === driverId)}
-                  value={driverName}
-                  getLabel={(d) => d.name}
-                  getSubLabel={(d) => d.phone}
-                  onTextChange={(name) => { setDriverName(name); setDriverId(""); }}
-                  onSelect={(d) => { setDriverId(d.id); setDriverName(d.name); }}
-                  onCreate={(name) => api.createDriver({ name })}
-                  onCreated={(d) => setDrivers((prev) => [...prev, d])}
-                  placeholder="Search or create driver…"
-                  createLabel="driver"
-                  className={inputClass}
-                />
-                <Link href="/drivers" className="mt-1 inline-block text-xs font-medium text-emerald-700 hover:underline">
-                  + Manage drivers
-                </Link>
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <NameCombobox
+                      entities={drivers.filter((d) => d.isActive || d.id === driverId)}
+                      value={driverName}
+                      getLabel={(d) => d.name}
+                      getSubLabel={(d) => d.phone}
+                      onTextChange={(name) => { setDriverName(name); setDriverId(""); }}
+                      onSelect={(d) => { setDriverId(d.id); setDriverName(d.name); }}
+                      onCreate={(name) => api.createDriver({ name })}
+                      onCreated={(d) => setDrivers((prev) => [...prev, d])}
+                      placeholder="Search drivers…"
+                      createLabel="driver"
+                      allowCreate={false}
+                      className={inputClass}
+                    />
+                  </div>
+                  <QuickAddDriverButton
+                    initialName={driverName}
+                    onCreated={(driver) => {
+                      setDrivers((previous) => [...previous, driver]);
+                      setDriverId(driver.id);
+                      setDriverName(driver.name);
+                    }}
+                  />
+                </div>
               </div>
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-slate-700">Vehicle</label>
-                <NameCombobox
-                  entities={vehicles.filter((v) => v.isActive || v.id === vehicleId)}
-                  value={vehicleNo}
-                  getLabel={(v) => v.vehicleNo}
-                  getSubLabel={(v) => v.name}
-                  onTextChange={(no) => { setVehicleNo(no); setVehicleId(""); }}
-                  onSelect={(v) => { setVehicleId(v.id); setVehicleNo(v.vehicleNo); }}
-                  onCreate={(vehicleNo) => api.createVehicle({ vehicleNo })}
-                  onCreated={(v) => setVehicles((prev) => [...prev, v])}
-                  placeholder="Search or create vehicle…"
-                  createLabel="vehicle"
-                  className={inputClass}
-                />
-                <Link href="/vehicles" className="mt-1 inline-block text-xs font-medium text-emerald-700 hover:underline">
-                  + Manage vehicles
-                </Link>
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <NameCombobox
+                      entities={vehicles.filter((v) => v.isActive || v.id === vehicleId)}
+                      value={vehicleNo}
+                      getLabel={(v) => v.vehicleNo}
+                      getSubLabel={(v) => v.name}
+                      onTextChange={(no) => { setVehicleNo(no); setVehicleId(""); }}
+                      onSelect={(v) => { setVehicleId(v.id); setVehicleNo(v.vehicleNo); }}
+                      onCreate={(vehicleNo) => api.createVehicle({ vehicleNo })}
+                      onCreated={(v) => setVehicles((prev) => [...prev, v])}
+                      placeholder="Search vehicles…"
+                      createLabel="vehicle"
+                      allowCreate={false}
+                      className={inputClass}
+                    />
+                  </div>
+                  <QuickAddVehicleButton
+                    initialVehicleNo={vehicleNo}
+                    onCreated={(vehicle) => {
+                      setVehicles((previous) => [...previous, vehicle]);
+                      setVehicleId(vehicle.id);
+                      setVehicleNo(vehicle.vehicleNo);
+                    }}
+                  />
+                </div>
               </div>
             </div>
           </Card>

@@ -17,6 +17,7 @@ export default function LoginPage() {
   const [companies, setCompanies] = useState<CompanyChoice[]>([]);
   const [tenantId, setTenantId] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [useOtp, setUseOtp] = useState(false);
@@ -172,11 +173,34 @@ export default function LoginPage() {
               </label>
 
               {!useOtp ? (
-                <label className="flex flex-col gap-1.5 text-sm font-medium text-slate-700">
-                  Password
-                  <input required minLength={8} type="password" autoComplete="current-password"
-                    value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
-                </label>
+                <div className="flex flex-col gap-1.5 text-sm font-medium text-slate-700">
+                  <label htmlFor="login-password">Password</label>
+                  <div className="relative">
+                    <input id="login-password" required minLength={8}
+                      type={showPassword ? "text" : "password"} autoComplete="current-password"
+                      value={password} onChange={(e) => setPassword(e.target.value)}
+                      className={`${inputClass} pr-12`} />
+                    <button type="button" onClick={() => setShowPassword((visible) => !visible)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      aria-pressed={showPassword}
+                      className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-slate-800">
+                      {showPassword ? (
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+                          strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
+                          <path d="M3 3l18 18" />
+                          <path d="M10.6 10.6a2 2 0 002.8 2.8" />
+                          <path d="M9.9 5.2A10.8 10.8 0 0112 5c5 0 8.3 4.5 9 7-.3 1.1-1.1 2.4-2.3 3.5M6.2 6.2C3.9 7.7 2.4 10 2 12c.7 2.5 4 7 10 7 1.4 0 2.6-.3 3.7-.8" />
+                        </svg>
+                      ) : (
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+                          strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
+                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                </div>
               ) : otpSent ? (
                 <label className="flex flex-col gap-1.5 text-sm font-medium text-slate-700">
                   {dict.login.otpLabel}

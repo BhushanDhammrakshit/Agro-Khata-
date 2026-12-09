@@ -15,10 +15,11 @@ interface Props<T extends { id: string }> {
   placeholder?: string;
   createLabel: string; // e.g. "driver", "vehicle"
   className?: string;
+  allowCreate?: boolean;
 }
 
 export function NameCombobox<T extends { id: string }>({
-  entities, value, getLabel, getSubLabel, onTextChange, onSelect, onCreate, onCreated, placeholder, createLabel, className,
+  entities, value, getLabel, getSubLabel, onTextChange, onSelect, onCreate, onCreated, placeholder, createLabel, className, allowCreate = true,
 }: Props<T>) {
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -41,7 +42,7 @@ export function NameCombobox<T extends { id: string }>({
     : entities;
 
   const exactMatch = entities.some((e) => getLabel(e).toLowerCase() === value.trim().toLowerCase());
-  const showCreate = value.trim().length > 0 && !exactMatch;
+  const showCreate = allowCreate && value.trim().length > 0 && !exactMatch;
 
   async function handleCreate() {
     setCreating(true);
