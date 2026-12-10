@@ -69,7 +69,7 @@ export default function LoginPage() {
       await api.passwordLogin(email, tenantId, password);
       // Hard nav (not router.push): AppUserContext only fetches me/companies once
       // on mount, so a soft nav would keep showing a stale prior session's tenant.
-      window.location.href = "/dashboard";
+      window.location.href = "/intro";
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Login failed.");
     } finally {
@@ -101,7 +101,7 @@ export default function LoginPage() {
         setShowSetPassword(true);
         return;
       }
-      window.location.href = "/dashboard";
+      window.location.href = "/intro";
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to verify OTP.");
     } finally {
@@ -233,7 +233,7 @@ export default function LoginPage() {
           {dict.login.newCompany} <Link className="font-medium text-emerald-700 hover:underline" href="/register">{dict.login.registerHere}</Link>
         </p>
       </main>
-      <SetPasswordModal open={showSetPassword} onDone={() => (window.location.href = "/dashboard")} />
+      <SetPasswordModal open={showSetPassword} onDone={() => (window.location.href = "/intro")} />
     </div>
   );
 }

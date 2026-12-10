@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
@@ -31,7 +30,6 @@ const initialForm = {
 };
 
 export default function RegisterPage() {
-  const router = useRouter();
   const { dict } = useLanguage();
   const { me } = useAppUser();
   const [form, setForm] = useState(initialForm);
@@ -63,7 +61,7 @@ export default function RegisterPage() {
     }
     setLoading(true);
     try {
-      await api.registerTenant({
+      const { tenant } = await api.registerTenant({
         businessType: form.businessType,
         companyName: form.companyName,
         legalName: form.legalName,
@@ -79,7 +77,8 @@ export default function RegisterPage() {
         gstRate: form.businessType === "vehicle_rental" ? Number(form.gstRate) : undefined,
         reminderLeadDays: form.businessType === "vehicle_rental" ? Number(form.reminderLeadDays) : undefined,
       });
-      router.push("/login");
+      await api.passwordLogin(form.ownerEmail, tenant.id, form.password);
+      window.location.href = "/intro";
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to register company.");
     } finally {
