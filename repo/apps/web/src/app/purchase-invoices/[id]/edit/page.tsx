@@ -7,6 +7,7 @@ import { api, ApiError, Party, Item, Invoice } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { PageLoading } from "@/components/ui/PageLoading";
 import { inputClass } from "@/components/ui/styles";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { PartyCombobox } from "@/components/QuickAddParty";
@@ -113,7 +114,7 @@ export default function EditPurchaseInvoicePage({ params }: { params: Promise<{ 
   if (loading) {
     return (
       <AppShell title="Edit Purchase Invoice">
-        <p className="text-sm text-slate-500">Loading…</p>
+        <PageLoading variant="form" />
       </AppShell>
     );
   }

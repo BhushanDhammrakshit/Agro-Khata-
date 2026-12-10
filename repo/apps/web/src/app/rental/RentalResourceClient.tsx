@@ -9,6 +9,8 @@ import { Card } from "@/components/ui/Card";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { DateTimePicker } from "@/components/ui/DateTimePicker";
+import { CardDataLoading } from "@/components/ui/CardDataLoading";
+import { TableDataLoading } from "@/components/ui/TableDataLoading";
 import { inputClass, tableWrapClass, tdClass, thClass } from "@/components/ui/styles";
 import { useFloatingPosition } from "@/lib/use-floating-position";
 import {
@@ -33,6 +35,13 @@ type QuickCreateEntity = "renter" | "vehicle" | "driver";
 type NewTripEntityField = "renterId" | "vehicleId" | "driverId";
 
 const EXPENSES_PER_PAGE = 15;
+const loadingColumnCounts: Record<Resource, number> = {
+  renters: 6,
+  trips: 7,
+  maintenance: 7,
+  expenses: 9,
+  "driver-payouts": 10,
+};
 
 function SearchableSelect({
   id,
@@ -1134,7 +1143,16 @@ export function RentalResourceClient({ resource }: { resource: Resource }) {
         </Card>}
 
         {error && !editingTripId && <p role="alert" className="text-sm text-red-600">{error}</p>}
-        {loading ? <p className="text-sm text-slate-500">Loading…</p> : (
+        {loading ? (
+          <>
+            <div className="sm:hidden">
+              <CardDataLoading />
+            </div>
+            <div className={`${tableWrapClass} hidden sm:block`}>
+              <TableDataLoading columns={loadingColumnCounts[resource]} />
+            </div>
+          </>
+        ) : (
           <>
           <div className="space-y-3 sm:hidden">
             {resource === "renters" && renters.map((renter) => (

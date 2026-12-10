@@ -16,6 +16,8 @@ import { UpdatePurchaseInvoiceDto } from './dto/update-purchase-invoice.dto';
 import { CreatePaymentDto } from '../common/dto/create-payment.dto';
 import { PaySupplierDto } from './dto/pay-supplier.dto';
 
+const PURCHASE_INVOICE_PAGE_SIZE = 10;
+
 @Injectable()
 export class PurchaseInvoicesService {
   constructor(
@@ -23,22 +25,74 @@ export class PurchaseInvoicesService {
     private readonly auditLog: AuditLogService,
   ) {}
 
-  async list(partyId?: string, status?: InvoiceStatus): Promise<(PurchaseInvoice & { partyName: string })[]> {
+  async list(
+    partyId?: string,
+    status?: InvoiceStatus,
+  ): Promise<(PurchaseInvoice & { partyName: string })[]> {
+    const { entities, raw } = await this.createListQuery(
+      partyId,
+      status,
+    ).getRawAndEntities<{ partyName: string }>();
+    return entities.map((invoice, index) => ({
+      ...invoice,
+      partyName: raw[index].partyName,
+    }));
+  }
+
+  async listPage(
+    page: number,
+    partyId?: string,
+    status?: InvoiceStatus,
+  ): Promise<{
+    rows: (PurchaseInvoice & { partyName: string })[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }> {
+    if (!Number.isSafeInteger(page) || page < 1) {
+      throw new BadRequestException('Page must be a positive integer.');
+    }
+
+    const query = this.createListQuery(partyId, status);
+    const total = await query.clone().getCount();
+    const lastPage = Math.max(1, Math.ceil(total / PURCHASE_INVOICE_PAGE_SIZE));
+    const resolvedPage = Math.min(page, lastPage);
+    const { entities, raw } = await query
+      .skip((resolvedPage - 1) * PURCHASE_INVOICE_PAGE_SIZE)
+      .take(PURCHASE_INVOICE_PAGE_SIZE)
+      .getRawAndEntities<{ partyName: string }>();
+
+    return {
+      rows: entities.map((invoice, index) => ({
+        ...invoice,
+        partyName: raw[index].partyName,
+      })),
+      total,
+      page: resolvedPage,
+      pageSize: PURCHASE_INVOICE_PAGE_SIZE,
+    };
+  }
+
+  private createListQuery(partyId?: string, status?: InvoiceStatus) {
     const manager = this.tenantContext.getManager();
     const tenantId = this.tenantContext.getTenantIdOrThrow();
     const query = manager
       .getRepository(PurchaseInvoice)
       .createQueryBuilder('invoice')
-      .innerJoin(Party, 'party', 'party.id = invoice.partyId AND party.tenantId = invoice.tenantId')
+      .innerJoin(
+        Party,
+        'party',
+        'party.id = invoice.partyId AND party.tenantId = invoice.tenantId',
+      )
       .addSelect('party.name', 'partyName')
       .where('invoice.tenantId = :tenantId', { tenantId })
-      .orderBy('invoice.createdAt', 'DESC');
+      .orderBy('invoice.createdAt', 'DESC')
+      .addOrderBy('invoice.id', 'DESC');
 
     if (partyId) query.andWhere('invoice.partyId = :partyId', { partyId });
     if (status) query.andWhere('invoice.status = :status', { status });
 
-    const { entities, raw } = await query.getRawAndEntities();
-    return entities.map((invoice, index) => ({ ...invoice, partyName: raw[index].partyName as string }));
+    return query;
   }
 
   async findOneOrThrow(id: string): Promise<PurchaseInvoice & { items: PurchaseInvoiceItem[]; payments: PurchaseInvoicePayment[] }> {

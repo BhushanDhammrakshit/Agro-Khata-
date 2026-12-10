@@ -1,9 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError, Party } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
+import { RetailSectionTabs } from "@/components/RetailSectionTabs";
+import { TableDataLoading } from "@/components/ui/TableDataLoading";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -15,7 +17,9 @@ import { PhoneInput, withPrefix, stripPrefix } from "@/components/PhoneInput";
 
 export function CustomersClient({ initialParties }: { initialParties: Party[] }) {
   const router = useRouter();
-  const [parties, setParties] = useState<Party[]>(initialParties);
+  const cachedParties = api.getCachedParties("customer");
+  const [parties, setParties] = useState<Party[]>(cachedParties ?? initialParties);
+  const [loading, setLoading] = useState(cachedParties === null && initialParties.length === 0);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -28,9 +32,27 @@ export function CustomersClient({ initialParties }: { initialParties: Party[] })
   const [deleteTarget, setDeleteTarget] = useState<Party | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    api.listParties("customer")
+      .then((records) => {
+        if (active) setParties(records);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof ApiError ? err.message : "Failed to load customers.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
   function load() {
+    setLoading(true);
+    setError(null);
     api.listParties("customer").then(setParties)
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load customers."));
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load customers."))
+      .finally(() => setLoading(false));
   }
 
   async function handleCreate(e: React.FormEvent) {
@@ -93,8 +115,9 @@ export function CustomersClient({ initialParties }: { initialParties: Party[] })
   }
 
   return (
-    <AppShell title="Customers">
+    <AppShell title="Parties">
       <div className="flex flex-col gap-6">
+        <RetailSectionTabs section="parties" />
         <Card>
           <button
             type="button"
@@ -158,35 +181,37 @@ export function CustomersClient({ initialParties }: { initialParties: Party[] })
         {error && <p className="text-sm text-red-600">{error}</p>}
 
         <div className={tableWrapClass}>
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr>
-                <th className={thClass}>Name</th>
-                <th className={thClass}>Phone</th>
-                <th className={thClass}>Shipping Address</th>
-                <th className={thClass}>Next PO</th>
-                <th className={thClass}>Status</th>
-                <th className={thClass}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {parties.length === 0 && (
-                <tr><td colSpan={6} className={tdClass + " text-center text-slate-400"}>No customers yet.</td></tr>
-              )}
-              {parties.map((p) => (
-                <tr key={p.id} className="hover:bg-slate-50">
-                  <td className={tdClass + " font-medium"}>{p.name}</td>
-                  <td className={tdClass}>{p.phone ? stripPrefix(p.phone) : "—"}</td>
-                  <td className={tdClass}>{p.shippingAddress ?? "—"}</td>
-                  <td className={tdClass}>{(p.poPrefix ?? "") + (p.nextPoSeq ?? "")}</td>
-                  <td className={tdClass}><Badge tone={p.isActive ? "green" : "slate"}>{p.isActive ? "Active" : "Inactive"}</Badge></td>
-                  <td className={tdClass}>
-                    <ActionsMenu items={menuItems(p)} />
-                  </td>
+          {loading ? <TableDataLoading /> : (
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr>
+                  <th className={thClass}>Name</th>
+                  <th className={thClass}>Phone</th>
+                  <th className={thClass}>Shipping Address</th>
+                  <th className={thClass}>Next PO</th>
+                  <th className={thClass}>Status</th>
+                  <th className={thClass}></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {parties.length === 0 && !error && (
+                  <tr><td colSpan={6} className={tdClass + " text-center text-slate-400"}>No customers yet.</td></tr>
+                )}
+                {parties.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50">
+                    <td className={tdClass + " font-medium"}>{p.name}</td>
+                    <td className={tdClass}>{p.phone ? stripPrefix(p.phone) : "—"}</td>
+                    <td className={tdClass}>{p.shippingAddress ?? "—"}</td>
+                    <td className={tdClass}>{(p.poPrefix ?? "") + (p.nextPoSeq ?? "")}</td>
+                    <td className={tdClass}><Badge tone={p.isActive ? "green" : "slate"}>{p.isActive ? "Active" : "Inactive"}</Badge></td>
+                    <td className={tdClass}>
+                      <ActionsMenu items={menuItems(p)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
 

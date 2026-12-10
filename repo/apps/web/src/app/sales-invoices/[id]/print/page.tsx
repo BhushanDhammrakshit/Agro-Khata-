@@ -3,6 +3,7 @@
 import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api, Invoice, TenantSummary, Party } from "@/lib/api";
+import { Skeleton } from "@/components/ui/Skeleton";
 
 export default function PrintInvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -30,7 +31,16 @@ export default function PrintInvoicePage({ params }: { params: Promise<{ id: str
   }, [invoice, tenant, party]);
 
   if (!invoice || !tenant || !party) {
-    return <div className="flex h-screen items-center justify-center text-slate-500">Loading invoice…</div>;
+    return (
+      <main role="status" aria-label="Loading invoice" aria-live="polite" className="mx-auto max-w-3xl space-y-5 p-6">
+        <Skeleton className="h-8 w-1/3" />
+        <Skeleton className="h-24 w-full" />
+        <Skeleton className="h-28 w-full" />
+        <div className="space-y-3 border-y border-slate-200 py-5">
+          {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-4 w-full" />)}
+        </div>
+      </main>
+    );
   }
 
   const totalQty = invoice.items?.reduce((s, i) => s + parseFloat(i.qty), 0) ?? 0;

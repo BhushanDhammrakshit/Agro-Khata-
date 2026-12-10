@@ -1,15 +1,17 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { api, ApiError, AuthUser, CreatePartyPaymentDto, Party, PartyLedger, PartyPaymentDirection, PaymentMode } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { PageLoading } from "@/components/ui/PageLoading";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { inputClass, tableWrapClass, thClass, tdClass } from "@/components/ui/styles";
+import { TableDataLoading } from "@/components/ui/TableDataLoading";
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -55,6 +57,7 @@ export default function PartyDetailPage({ params }: { params: Promise<{ id: stri
   const [me, setMe] = useState<AuthUser | null>(null);
   const [form, setForm] = useState<Partial<Party>>({});
   const [ledger, setLedger] = useState<PartyLedger | null>(null);
+  const [ledgerLoadedFor, setLedgerLoadedFor] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,13 +75,16 @@ export default function PartyDetailPage({ params }: { params: Promise<{ id: stri
     api.getMe().then(setMe).catch(() => null);
   }, [id]);
 
-  function loadLedger() {
-    api.getPartyLedger(id).then(setLedger).catch(() => null);
-  }
+  const loadLedger = useCallback(() => {
+    api.getPartyLedger(id)
+      .then(setLedger)
+      .catch(() => null)
+      .finally(() => setLedgerLoadedFor(id));
+  }, [id]);
 
   useEffect(() => {
     if (tab === "ledger") loadLedger();
-  }, [tab, id]);
+  }, [tab, loadLedger]);
 
   async function handleRecordPayment(e: React.FormEvent) {
     e.preventDefault();
@@ -133,6 +139,15 @@ export default function PartyDetailPage({ params }: { params: Promise<{ id: stri
   const isCustomer = from ? from === "customers" : party?.partyType === "customer";
   const backHref = isCustomer ? "/customers" : "/suppliers";
   const backLabel = isCustomer ? "← Customers" : "← Suppliers";
+  const ledgerLoading = ledgerLoadedFor !== id;
+
+  if (!party && !error) {
+    return (
+      <AppShell title="Party Profile">
+        <PageLoading variant="form" />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell title={party?.name ?? "Party Profile"}>
@@ -221,6 +236,17 @@ export default function PartyDetailPage({ params }: { params: Promise<{ id: stri
           </form>
         )}
 
+        {tab === "ledger" && ledgerLoading && !ledger && (
+          <div className="space-y-5">
+            <div className="grid gap-4 sm:grid-cols-3">
+              {Array.from({ length: 3 }, (_, index) => (
+                <Card key={index}><TableDataLoading rows={2} columns={1} /></Card>
+              ))}
+            </div>
+            <div className={tableWrapClass}><TableDataLoading columns={6} /></div>
+          </div>
+        )}
+
         {tab === "ledger" && ledger && (
           <>
             <div className="mb-5 grid gap-4 sm:grid-cols-3">
@@ -271,7 +297,7 @@ export default function PartyDetailPage({ params }: { params: Promise<{ id: stri
               </form>
             </Card>
             <div className={tableWrapClass}>
-              <table className="w-full text-sm">
+              {ledgerLoading ? <TableDataLoading columns={6} /> : <table className="w-full text-sm">
                 <thead><tr>
                   {["Date", "Type", "Ref No", "Debit", "Credit", "Balance"].map(h => <th key={h} className={thClass}>{h}</th>)}
                 </tr></thead>
@@ -288,7 +314,7 @@ export default function PartyDetailPage({ params }: { params: Promise<{ id: stri
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table>}
             </div>
           </>
         )}

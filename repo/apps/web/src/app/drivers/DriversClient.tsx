@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, Driver } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
+import { RetailSectionTabs } from "@/components/RetailSectionTabs";
+import { CardDataLoading } from "@/components/ui/CardDataLoading";
+import { TableDataLoading } from "@/components/ui/TableDataLoading";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -17,7 +20,9 @@ import { RentalSectionTabs } from "@/components/RentalSectionTabs";
 export function DriversClient({ initialDrivers }: { initialDrivers: Driver[] }) {
   const { me } = useAppUser();
   const rentalBusiness = me?.businessType === "vehicle_rental";
-  const [drivers, setDrivers] = useState<Driver[]>(initialDrivers);
+  const cachedDrivers = api.getCachedDrivers();
+  const [drivers, setDrivers] = useState<Driver[]>(cachedDrivers ?? initialDrivers);
+  const [loading, setLoading] = useState(cachedDrivers === null && initialDrivers.length === 0);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -28,12 +33,26 @@ export function DriversClient({ initialDrivers }: { initialDrivers: Driver[] }) 
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    if (me) api.cacheRentalRecords(me.tenantId, "drivers", initialDrivers);
-  }, [initialDrivers, me]);
+    let active = true;
+    api.listDrivers()
+      .then((records) => {
+        if (active) setDrivers(records);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof ApiError ? err.message : "Failed to load drivers.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   function load() {
+    setLoading(true);
+    setError(null);
     api.listDrivers().then(setDrivers)
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load drivers."));
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load drivers."))
+      .finally(() => setLoading(false));
   }
 
   function resetForm() {
@@ -106,9 +125,10 @@ export function DriversClient({ initialDrivers }: { initialDrivers: Driver[] }) 
   }
 
   return (
-    <AppShell title={rentalBusiness ? "People" : "Drivers"}>
+    <AppShell title={rentalBusiness ? "People" : "Parties"}>
       <div className="flex flex-col gap-6">
         {rentalBusiness && <RentalSectionTabs section="people" active="drivers" />}
+        {!rentalBusiness && <RetailSectionTabs section="parties" />}
         <Card>
           <button
             type="button"
@@ -152,7 +172,7 @@ export function DriversClient({ initialDrivers }: { initialDrivers: Driver[] }) 
         {error && <p className="text-sm text-red-600">{error}</p>}
 
         <div className="flex flex-col gap-3 sm:hidden">
-          {drivers.map((driver) => (
+          {loading ? <CardDataLoading /> : drivers.map((driver) => (
             <article key={driver.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -176,37 +196,39 @@ export function DriversClient({ initialDrivers }: { initialDrivers: Driver[] }) 
               </div>
             </article>
           ))}
-          {drivers.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No drivers added yet.</p>}
+          {!loading && !error && drivers.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No drivers added yet.</p>}
         </div>
 
         <div className={`${tableWrapClass} hidden sm:block`}>
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr>
-                <th className={thClass}>Driver Name</th>
-                <th className={thClass}>Driving Licence</th>
-                <th className={thClass}>Contact Number</th>
-                <th className={thClass}>Status</th>
-                <th className={thClass}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {drivers.length === 0 && (
-                <tr><td colSpan={5} className={tdClass + " text-center text-slate-400"}>No drivers added yet.</td></tr>
-              )}
-              {drivers.map((d) => (
-                <tr key={d.id} className="hover:bg-slate-50">
-                  <td className={tdClass + " font-medium"}>{d.name}</td>
-                  <td className={tdClass}>{d.licenceNo ?? "—"}</td>
-                  <td className={tdClass}>{d.phone ? stripPrefix(d.phone) : "—"}</td>
-                  <td className={tdClass}><Badge tone={d.isActive ? "green" : "slate"}>{d.isActive ? "Active" : "Inactive"}</Badge></td>
-                  <td className={tdClass}>
-                    <ActionsMenu items={menuItems(d)} />
-                  </td>
+          {loading ? <TableDataLoading /> : (
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr>
+                  <th className={thClass}>Driver Name</th>
+                  <th className={thClass}>Driving Licence</th>
+                  <th className={thClass}>Contact Number</th>
+                  <th className={thClass}>Status</th>
+                  <th className={thClass}>Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {drivers.length === 0 && !error && (
+                  <tr><td colSpan={5} className={tdClass + " text-center text-slate-400"}>No drivers added yet.</td></tr>
+                )}
+                {drivers.map((d) => (
+                  <tr key={d.id} className="hover:bg-slate-50">
+                    <td className={tdClass + " font-medium"}>{d.name}</td>
+                    <td className={tdClass}>{d.licenceNo ?? "—"}</td>
+                    <td className={tdClass}>{d.phone ? stripPrefix(d.phone) : "—"}</td>
+                    <td className={tdClass}><Badge tone={d.isActive ? "green" : "slate"}>{d.isActive ? "Active" : "Inactive"}</Badge></td>
+                    <td className={tdClass}>
+                      <ActionsMenu items={menuItems(d)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
 

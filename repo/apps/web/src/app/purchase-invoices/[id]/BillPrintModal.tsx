@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, Invoice, TenantSummary, Party } from "@/lib/api";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { PURCHASE_BILL_CSS, buildPurchaseBillBody, buildPurchaseBillHtml } from "@/lib/bill-templates/purchase-bill";
 import { downloadInvoicePdf } from "@/lib/invoice-pdf";
 
@@ -112,7 +113,19 @@ export function BillPrintModal({ invoiceId, onClose }: { invoiceId: string; onCl
 
         {/* Bill preview — renders exactly the same markup that gets printed/downloaded/shared */}
         <div className="overflow-auto p-4" style={{ maxHeight: "80vh" }}>
-          {loading && <p className="py-10 text-center text-sm text-slate-400">Loading bill…</p>}
+          {loading && (
+            <div role="status" aria-label="Loading bill" aria-live="polite" className="space-y-5 border border-slate-200 p-6">
+              <div className="flex items-start justify-between gap-6">
+                <div className="w-1/2 space-y-3"><Skeleton className="h-6 w-3/4" /><Skeleton className="h-3 w-full" /><Skeleton className="h-3 w-2/3" /></div>
+                <div className="w-1/3 space-y-3"><Skeleton className="h-3 w-full" /><Skeleton className="h-3 w-3/4" /></div>
+              </div>
+              <Skeleton className="h-24 w-full" />
+              <div className="space-y-4 border-y border-slate-200 py-5">
+                {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-4 w-full" />)}
+              </div>
+              <div className="ml-auto w-1/2 space-y-3"><Skeleton className="h-4 w-full" /><Skeleton className="h-5 w-3/4" /></div>
+            </div>
+          )}
 
           {invoice && tenant && party && (
             <>

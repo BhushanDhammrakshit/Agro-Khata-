@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { api, TransactionReportRow } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { inputClass, tableWrapClass, thClass, tdClass } from "@/components/ui/styles";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { CardDataLoading } from "@/components/ui/CardDataLoading";
+import { TableDataLoading } from "@/components/ui/TableDataLoading";
 import { downloadStyledExcel } from "@/lib/download";
 import { formatINR } from "@/lib/currency";
 
@@ -43,15 +47,23 @@ export default function TransactionsReportPage() {
   const [payeeName, setPayeeName] = useState("");
   const [bankName, setBankName] = useState("");
   const [paymentMode, setPaymentMode] = useState("");
+  const [loadedQuery, setLoadedQuery] = useState("");
+  const queryKey = `${from}|${to}|${payerName}|${payeeName}|${bankName}|${paymentMode}`;
+  const loading = loadedQuery !== queryKey;
 
   useEffect(() => {
+    let active = true;
     const handle = setTimeout(() => {
       api.getTransactionsReport({ from, to, payerName, payeeName, bankName, paymentMode })
-        .then((d) => setRows(d.rows))
-        .catch(() => setRows([]));
+        .then((d) => { if (active) setRows(d.rows); })
+        .catch(() => { if (active) setRows([]); })
+        .finally(() => { if (active) setLoadedQuery(queryKey); });
     }, 300);
-    return () => clearTimeout(handle);
-  }, [from, to, payerName, payeeName, bankName, paymentMode]);
+    return () => {
+      active = false;
+      clearTimeout(handle);
+    };
+  }, [from, to, payerName, payeeName, bankName, paymentMode, queryKey]);
 
   const grandTotal = rows.reduce((s, r) => s + parseFloat(r.amount), 0);
   const [downloading, setDownloading] = useState(false);
@@ -91,6 +103,9 @@ export default function TransactionsReportPage() {
 
   return (
     <AppShell title="Transactions Report">
+      <Link href="/transactions" className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900">
+        ← Back to Transactions
+      </Link>
       <div className="mb-6 flex flex-col gap-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <DateRangeFilter from={from} to={to} onFrom={setFrom} onTo={setTo} />
@@ -130,13 +145,20 @@ export default function TransactionsReportPage() {
         </div>
       </div>
 
-      <div className="mb-4 flex items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm">
-        <span className="text-slate-500">{rows.length} transaction{rows.length === 1 ? "" : "s"}</span>
-        <span className="font-semibold text-slate-900">Total: {formatINR(grandTotal)}</span>
-      </div>
+      {loading ? (
+        <div role="status" aria-label="Loading report totals" className="mb-4 flex items-center justify-between border border-slate-200 bg-white px-4 py-3">
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="h-4 w-36" />
+        </div>
+      ) : (
+        <div className="mb-4 flex items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm">
+          <span className="text-slate-500">{rows.length} transaction{rows.length === 1 ? "" : "s"}</span>
+          <span className="font-semibold text-slate-900">Total: {formatINR(grandTotal)}</span>
+        </div>
+      )}
 
       <div className="flex flex-col gap-3 sm:hidden">
-        {rows.map((r, index) => (
+        {loading ? <CardDataLoading /> : rows.map((r, index) => (
           <article key={r.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
@@ -152,11 +174,11 @@ export default function TransactionsReportPage() {
             </div>
           </article>
         ))}
-        {rows.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No transactions found.</p>}
+        {!loading && rows.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No transactions found.</p>}
       </div>
 
       <div className={`${tableWrapClass} hidden sm:block`}>
-        <table className="w-full border-collapse text-sm">
+        {loading ? <TableDataLoading columns={8} /> : <table className="w-full border-collapse text-sm">
           <thead>
             <tr>
               <th className={thClass}>Sr No</th>
@@ -183,8 +205,8 @@ export default function TransactionsReportPage() {
               </tr>
             ))}
           </tbody>
-        </table>
-        {rows.length === 0 && <p className="p-4 text-sm text-slate-500">No transactions found.</p>}
+        </table>}
+        {!loading && rows.length === 0 && <p className="p-4 text-sm text-slate-500">No transactions found.</p>}
       </div>
     </AppShell>
   );

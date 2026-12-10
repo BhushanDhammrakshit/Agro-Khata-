@@ -18,7 +18,18 @@ export class SalesInvoicesController {
   constructor(private readonly salesInvoicesService: SalesInvoicesService) {}
 
   @Get()
-  list(@Query('partyId') partyId?: string, @Query('status') status?: InvoiceStatus) {
+  list(
+    @Query('partyId') partyId?: string,
+    @Query('status') status?: InvoiceStatus,
+    @Query('page') page?: string,
+  ) {
+    if (page !== undefined) {
+      return this.salesInvoicesService.listPage(
+        Number(page),
+        partyId,
+        status,
+      );
+    }
     return this.salesInvoicesService.list(partyId, status);
   }
 

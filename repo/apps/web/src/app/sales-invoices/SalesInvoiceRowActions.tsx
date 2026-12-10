@@ -16,6 +16,7 @@ interface SalesInvoiceRowActionsProps {
     status: string;
   };
   compact?: boolean;
+  onDeleted?: () => void;
 }
 
 const PrintIcon = (
@@ -39,7 +40,7 @@ const DeleteIcon = (
   </svg>
 );
 
-export function SalesInvoiceRowActions({ invoice, compact = false }: SalesInvoiceRowActionsProps) {
+export function SalesInvoiceRowActions({ invoice, compact = false, onDeleted }: SalesInvoiceRowActionsProps) {
   const router = useRouter();
   const [showBill, setShowBill] = useState(false);
   const [shareLabel, setShareLabel] = useState("Share PDF");
@@ -107,6 +108,7 @@ export function SalesInvoiceRowActions({ invoice, compact = false }: SalesInvoic
     try {
       await api.deleteSalesInvoice(invoice.id);
       setConfirmingDelete(false);
+      onDeleted?.();
       router.refresh();
     } catch (err) {
       setDeleteError(err instanceof ApiError ? err.message : "Failed to delete invoice.");

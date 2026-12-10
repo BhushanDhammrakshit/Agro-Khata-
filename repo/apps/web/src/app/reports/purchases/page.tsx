@@ -5,6 +5,8 @@ import Link from "next/link";
 import { api, Party, ReportInvoiceRow } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
 import { Badge } from "@/components/ui/Badge";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { TableDataLoading } from "@/components/ui/TableDataLoading";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { tableWrapClass, thClass, tdClass } from "@/components/ui/styles";
 import { CustomSelect } from "@/components/ui/CustomSelect";
@@ -22,14 +24,22 @@ export default function PurchasesReportPage() {
   const [from, setFrom]       = useState(firstOfMonth());
   const [to, setTo]           = useState(today());
   const [partyId, setPartyId] = useState("");
+  const [loadedQuery, setLoadedQuery] = useState("");
+  const queryKey = `${from}|${to}|${partyId}`;
+  const loading = loadedQuery !== queryKey;
 
   useEffect(() => {
     api.listParties("supplier").then(setParties).catch(() => null);
   }, []);
 
   useEffect(() => {
-    api.getPurchasesReport({ from, to, partyId: partyId || undefined }).then(setRows).catch(() => null);
-  }, [from, to, partyId]);
+    let active = true;
+    api.getPurchasesReport({ from, to, partyId: partyId || undefined })
+      .then((result) => { if (active) setRows(result); })
+      .catch(() => null)
+      .finally(() => { if (active) setLoadedQuery(queryKey); });
+    return () => { active = false; };
+  }, [from, to, partyId, queryKey]);
 
   const total = rows.reduce((s, r) => s + parseFloat(r.total_amount), 0);
   const paid  = rows.reduce((s, r) => s + parseFloat(r.paid_amount), 0);
@@ -70,6 +80,9 @@ export default function PurchasesReportPage() {
 
   return (
     <AppShell title="Purchase Report">
+      <Link href="/purchase-invoices" className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900">
+        ← Back to Purchase Invoices
+      </Link>
       <div className="mb-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-4">
           <DateRangeFilter from={from} to={to} onFrom={setFrom} onTo={setTo} />
@@ -85,11 +98,19 @@ export default function PurchasesReportPage() {
         </div>
 
         <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap gap-2 text-sm">
-            <span className="rounded-lg bg-slate-50 px-3 py-1.5 text-slate-500">Total <strong className="ml-1 text-slate-800" title={formatINR(total)}>{formatCompactINR(total)}</strong></span>
-            <span className="rounded-lg bg-slate-50 px-3 py-1.5 text-slate-500">Paid <strong className="ml-1 text-emerald-700" title={formatINR(paid)}>{formatCompactINR(paid)}</strong></span>
-            <span className="rounded-lg bg-slate-50 px-3 py-1.5 text-slate-500">Pending <strong className="ml-1 text-orange-700" title={formatINR(total - paid)}>{formatCompactINR(total - paid)}</strong></span>
-          </div>
+          {loading ? (
+            <div role="status" aria-label="Loading report totals" className="flex flex-wrap gap-2">
+              <Skeleton className="h-7 w-24" />
+              <Skeleton className="h-7 w-24" />
+              <Skeleton className="h-7 w-24" />
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2 text-sm">
+              <span className="rounded-lg bg-slate-50 px-3 py-1.5 text-slate-500">Total <strong className="ml-1 text-slate-800" title={formatINR(total)}>{formatCompactINR(total)}</strong></span>
+              <span className="rounded-lg bg-slate-50 px-3 py-1.5 text-slate-500">Paid <strong className="ml-1 text-emerald-700" title={formatINR(paid)}>{formatCompactINR(paid)}</strong></span>
+              <span className="rounded-lg bg-slate-50 px-3 py-1.5 text-slate-500">Pending <strong className="ml-1 text-orange-700" title={formatINR(total - paid)}>{formatCompactINR(total - paid)}</strong></span>
+            </div>
+          )}
           <button onClick={handleDownload} disabled={downloading} aria-busy={downloading}
             className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto">
             {downloading ? (
@@ -107,25 +128,27 @@ export default function PurchasesReportPage() {
         </div>
       </div>
       <div className={tableWrapClass}>
-        <table className="w-full text-sm">
-          <thead><tr>
-            {["Invoice No", "Date", "Supplier", "Total", "Paid", "Balance", "Status"].map(h => <th key={h} className={thClass}>{h}</th>)}
-          </tr></thead>
-          <tbody>
-            {rows.length === 0 && <tr><td colSpan={7} className={tdClass + " text-center text-slate-400"}>No purchases in this period</td></tr>}
-            {rows.map(r => (
-              <tr key={r.id} className="hover:bg-slate-50">
-                <td className={tdClass}><Link href={`/purchase-invoices/${r.id}`} className="text-emerald-700 hover:underline">{r.invoice_no}</Link></td>
-                <td className={tdClass}>{r.invoice_date}</td>
-                <td className={tdClass}>{r.party_name}</td>
-                <td className={tdClass}>{fmt(r.total_amount)}</td>
-                <td className={tdClass}>{fmt(r.paid_amount)}</td>
-                <td className={tdClass}>{fmt(r.balance_amount)}</td>
-                <td className={tdClass}><Badge tone={INVOICE_STATUS_TONE[r.status as keyof typeof INVOICE_STATUS_TONE] ?? "slate"}>{formatStatusLabel(r.status)}</Badge></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {loading ? <TableDataLoading columns={7} /> : (
+          <table className="w-full text-sm">
+            <thead><tr>
+              {["Invoice No", "Date", "Supplier", "Total", "Paid", "Balance", "Status"].map(h => <th key={h} className={thClass}>{h}</th>)}
+            </tr></thead>
+            <tbody>
+              {rows.length === 0 && <tr><td colSpan={7} className={tdClass + " text-center text-slate-400"}>No purchases in this period</td></tr>}
+              {rows.map(r => (
+                <tr key={r.id} className="hover:bg-slate-50">
+                  <td className={tdClass}><Link href={`/purchase-invoices/${r.id}`} className="text-emerald-700 hover:underline">{r.invoice_no}</Link></td>
+                  <td className={tdClass}>{r.invoice_date}</td>
+                  <td className={tdClass}>{r.party_name}</td>
+                  <td className={tdClass}>{fmt(r.total_amount)}</td>
+                  <td className={tdClass}>{fmt(r.paid_amount)}</td>
+                  <td className={tdClass}>{fmt(r.balance_amount)}</td>
+                  <td className={tdClass}><Badge tone={INVOICE_STATUS_TONE[r.status as keyof typeof INVOICE_STATUS_TONE] ?? "slate"}>{formatStatusLabel(r.status)}</Badge></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </AppShell>
   );

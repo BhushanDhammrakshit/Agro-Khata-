@@ -4,7 +4,7 @@ import { PageLoading } from "@/components/ui/PageLoading";
 export default function Loading() {
   return (
     <AppShell title="Dashboard">
-      <PageLoading />
+      <PageLoading variant="dashboard" />
     </AppShell>
   );
 }

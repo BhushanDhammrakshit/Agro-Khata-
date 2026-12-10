@@ -16,6 +16,7 @@ interface PurchaseInvoiceRowActionsProps {
     status: string;
   };
   compact?: boolean;
+  onDeleted?: () => void;
 }
 
 const PrintIcon = (
@@ -39,7 +40,7 @@ const DeleteIcon = (
   </svg>
 );
 
-export function PurchaseInvoiceRowActions({ invoice, compact = false }: PurchaseInvoiceRowActionsProps) {
+export function PurchaseInvoiceRowActions({ invoice, compact = false, onDeleted }: PurchaseInvoiceRowActionsProps) {
   const router = useRouter();
   const [showBill, setShowBill] = useState(false);
   const [shareLabel, setShareLabel] = useState("Share PDF");
@@ -107,6 +108,7 @@ export function PurchaseInvoiceRowActions({ invoice, compact = false }: Purchase
     try {
       await api.deletePurchaseInvoice(invoice.id);
       setConfirmingDelete(false);
+      onDeleted?.();
       router.refresh();
     } catch (err) {
       setDeleteError(err instanceof ApiError ? err.message : "Failed to delete invoice.");

@@ -5,6 +5,8 @@ import { api, ApiError, Expense, PaymentMode } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { CardDataLoading } from "@/components/ui/CardDataLoading";
+import { TableDataLoading } from "@/components/ui/TableDataLoading";
 import { inputClass, tableWrapClass, tdClass, thClass } from "@/components/ui/styles";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ActionsMenu, ActionsMenuItem } from "@/components/ui/ActionsMenu";
@@ -32,6 +34,7 @@ function formatPaymentMode(value: PaymentMode) {
 
 export function ExpensesClient({ initialExpenses }: { initialExpenses: Expense[] }) {
   const [expenses, setExpenses] = useState<Expense[]>(initialExpenses);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ category: "", description: "", amount: "", expenseDate: todayIso(), paymentMode: "cash" as PaymentMode });
   const [creating, setCreating] = useState(false);
@@ -42,7 +45,11 @@ export function ExpensesClient({ initialExpenses }: { initialExpenses: Expense[]
   const [deleting, setDeleting] = useState(false);
 
   function load() {
-    api.listExpenses().then(setExpenses).catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load expenses."));
+    setLoading(true);
+    api.listExpenses()
+      .then(setExpenses)
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load expenses."))
+      .finally(() => setLoading(false));
   }
 
   function resetForm() {
@@ -183,7 +190,7 @@ export function ExpensesClient({ initialExpenses }: { initialExpenses: Expense[]
         {error && <p className="text-sm text-red-600">{error}</p>}
 
         <div className="flex flex-col gap-3 sm:hidden">
-          {expenses.map((expense) => (
+          {loading ? <CardDataLoading /> : expenses.map((expense) => (
             <article key={expense.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
@@ -208,11 +215,11 @@ export function ExpensesClient({ initialExpenses }: { initialExpenses: Expense[]
               </div>
             </article>
           ))}
-          {expenses.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No expenses yet.</p>}
+          {!loading && expenses.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No expenses yet.</p>}
         </div>
 
         <div className={`${tableWrapClass} hidden sm:block`}>
-          <table className="w-full border-collapse text-sm">
+          {loading ? <TableDataLoading columns={6} /> : <table className="w-full border-collapse text-sm">
             <thead>
               <tr>
                 <th className={thClass}>Date</th>
@@ -237,8 +244,8 @@ export function ExpensesClient({ initialExpenses }: { initialExpenses: Expense[]
                 </tr>
               ))}
             </tbody>
-          </table>
-          {expenses.length === 0 && <p className="p-4 text-sm text-slate-500">No expenses yet.</p>}
+          </table>}
+          {!loading && expenses.length === 0 && <p className="p-4 text-sm text-slate-500">No expenses yet.</p>}
         </div>
       </div>
 

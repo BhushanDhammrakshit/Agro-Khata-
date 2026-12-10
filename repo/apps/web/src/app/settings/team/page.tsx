@@ -5,6 +5,7 @@ import { api, AuthUser, TeamMember } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { TableDataLoading } from "@/components/ui/TableDataLoading";
 import { inputClass } from "@/components/ui/styles";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -171,7 +172,7 @@ export default function TeamPage() {
 
         {/* Members list */}
         {loading ? (
-          <p className="text-sm text-slate-400">Loading…</p>
+          <Card><TableDataLoading rows={4} columns={isOwner ? 5 : 4} /></Card>
         ) : error ? (
           <p className="text-sm text-red-600">{error}</p>
         ) : (

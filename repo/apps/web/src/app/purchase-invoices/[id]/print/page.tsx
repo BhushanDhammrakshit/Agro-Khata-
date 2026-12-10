@@ -3,6 +3,7 @@
 import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api, Invoice, TenantSummary, Party } from "@/lib/api";
+import { Skeleton } from "@/components/ui/Skeleton";
 
 // Converts a number to Indian-style words (e.g. 2132 → "Two Thousand One Hundred and Thirty Two")
 function toWords(n: number): string {
@@ -58,7 +59,16 @@ export default function PrintPurchaseBillPage({ params }: { params: Promise<{ id
   }, [invoice, tenant, party]);
 
   if (!invoice || !tenant || !party) {
-    return <div className="flex h-screen items-center justify-center text-slate-500">Loading bill…</div>;
+    return (
+      <main role="status" aria-label="Loading bill" aria-live="polite" className="mx-auto max-w-3xl space-y-5 p-6">
+        <Skeleton className="h-8 w-1/3" />
+        <Skeleton className="h-24 w-full" />
+        <Skeleton className="h-28 w-full" />
+        <div className="space-y-3 border-y border-slate-200 py-5">
+          {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-4 w-full" />)}
+        </div>
+      </main>
+    );
   }
 
   const totalQty   = invoice.items?.reduce((s, i) => s + parseFloat(i.qty), 0) ?? 0;

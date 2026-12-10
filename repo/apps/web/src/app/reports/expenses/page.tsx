@@ -5,6 +5,7 @@ import { api, ExpenseReportRow } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/Card";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
+import { TableDataLoading } from "@/components/ui/TableDataLoading";
 import { tableWrapClass, thClass, tdClass } from "@/components/ui/styles";
 import { downloadStyledExcel } from "@/lib/download";
 
@@ -16,10 +17,18 @@ export default function ExpensesReportPage() {
   const [data, setData] = useState<{ rows: ExpenseReportRow[]; categoryTotals: { category: string; total: string }[]; vehicleTotals: { vehicle_id: string; vehicle_no: string; total: string }[] } | null>(null);
   const [from, setFrom] = useState(firstOfMonth());
   const [to, setTo]     = useState(today());
+  const [loadedQuery, setLoadedQuery] = useState("");
+  const queryKey = `${from}|${to}`;
+  const loading = loadedQuery !== queryKey;
 
   useEffect(() => {
-    api.getExpensesReport({ from, to }).then(setData).catch(() => null);
-  }, [from, to]);
+    let active = true;
+    api.getExpensesReport({ from, to })
+      .then((result) => { if (active) setData(result); })
+      .catch(() => null)
+      .finally(() => { if (active) setLoadedQuery(queryKey); });
+    return () => { active = false; };
+  }, [from, to, queryKey]);
 
   const grandTotal = data?.categoryTotals.reduce((s, c) => s + parseFloat(c.total), 0) ?? 0;
   const [downloading, setDownloading] = useState(false);
@@ -76,7 +85,15 @@ export default function ExpensesReportPage() {
         </button>
       </div>
 
-      {data && (
+      {loading ? (
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Card><TableDataLoading rows={4} columns={2} /></Card>
+            <Card><TableDataLoading rows={4} columns={2} /></Card>
+          </div>
+          <div className={tableWrapClass}><TableDataLoading columns={6} /></div>
+        </div>
+      ) : data && (
         <div className="flex flex-col gap-6">
           <div className="grid gap-6 sm:grid-cols-2">
             {/* Category breakdown */}

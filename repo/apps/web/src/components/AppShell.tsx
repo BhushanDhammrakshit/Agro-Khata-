@@ -56,13 +56,10 @@ type NavItem = {
 
 const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard",         label: "Dashboard",         icon: Icon.Dashboard  },
-  { href: "/customers",         label: "Customers",         icon: Icon.Customers  },
-  { href: "/suppliers",         label: "Suppliers",         icon: Icon.Suppliers  },
-  { href: "/drivers",           label: "Drivers",           icon: Icon.Drivers    },
+  { href: "/customers",         label: "Parties",            icon: Icon.Customers, activePrefixes: ["/customers", "/suppliers", "/drivers", "/parties"] },
   { href: "/vehicles",          label: "Vehicles",          icon: Icon.Vehicles   },
   { href: "/items",             label: "Items",             icon: Icon.Items      },
-  { href: "/sales-invoices",    label: "Sales Invoices",    icon: Icon.SalesInv   },
-  { href: "/purchase-invoices", label: "Purchase Invoices", icon: Icon.PurchInv   },
+  { href: "/sales-invoices",    label: "Invoices",           icon: Icon.SalesInv, activePrefixes: ["/sales-invoices", "/purchase-invoices"] },
   { href: "/payments",          label: "Payments",          icon: Icon.Payments   },
   { href: "/transactions",      label: "Transactions",      icon: Icon.Transactions },
   { href: "/expenses",          label: "Expenses",          icon: Icon.Expenses   },

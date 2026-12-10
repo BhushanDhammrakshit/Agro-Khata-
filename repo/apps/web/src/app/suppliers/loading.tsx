@@ -1,10 +1,5 @@
-import { AppShell } from "@/components/AppShell";
-import { PageLoading } from "@/components/ui/PageLoading";
+import { SuppliersClient } from "./SuppliersClient";
 
 export default function Loading() {
-  return (
-    <AppShell title="Suppliers">
-      <PageLoading />
-    </AppShell>
-  );
+  return <SuppliersClient initialParties={[]} />;
 }

@@ -46,6 +46,16 @@ const REF_TTL     = 60_000;  // stable reference data: parties, items, etc.
 const LIST_TTL    = 30_000;  // mutable lists: invoices, expenses, KPIs
 const SESSION_TTL = 300_000; // session-scoped data: getMe, getMyTenant
 
+function readCachedResponse<T>(path: string): T | null {
+  if (typeof window === "undefined") return null;
+  const cached = getCache.get(path);
+  if (!cached || cached.expires <= Date.now()) {
+    if (cached) getCache.delete(path);
+    return null;
+  }
+  return cached.value as T;
+}
+
 export type RentalRecordCollection =
   | "drivers"
   | "vehicles"
@@ -612,6 +622,13 @@ export interface Invoice {
   payments?: InvoicePayment[];
 }
 
+export interface InvoicePage {
+  rows: Invoice[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export interface CreateInvoiceDto {
   partyId: string;
   invoiceNo: string;
@@ -850,6 +867,8 @@ export const api = {
   getAuditLogs: () => request<AuditLogEntry[]>("/audit-logs"),
 
   // Parties (customers/suppliers)
+  getCachedParties: (partyType?: PartyType) =>
+    readCachedResponse<Party[]>(`/parties${partyType ? `?partyType=${partyType}` : ""}`),
   listParties: (partyType?: PartyType) => cachedRequest<Party[]>(`/parties${partyType ? `?partyType=${partyType}` : ""}`),
   getParty: (id: string) => request<Party>(`/parties/${id}`),
   getPartyNextNumbers: (id: string, invoiceType: "sales" | "purchase") =>
@@ -891,6 +910,9 @@ export const api = {
     const params = new URLSearchParams(filters as Record<string, string>).toString();
     return cachedRequest<Invoice[]>(`/sales-invoices${params ? `?${params}` : ""}`, LIST_TTL);
   },
+  getCachedSalesInvoices: () => readCachedResponse<Invoice[]>("/sales-invoices"),
+  listSalesInvoicePage: (page: number) => cachedRequest<InvoicePage>(`/sales-invoices?page=${page}`, LIST_TTL),
+  getCachedSalesInvoicePage: (page: number) => readCachedResponse<InvoicePage>(`/sales-invoices?page=${page}`),
   getSalesInvoice: (id: string) => request<Invoice>(`/sales-invoices/${id}`),
   createSalesInvoice: (dto: CreateSalesInvoiceDto) =>
     request<Invoice>("/sales-invoices", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/sales-invoices", "/reports/dashboard")),
@@ -910,6 +932,9 @@ export const api = {
     const params = new URLSearchParams(filters as Record<string, string>).toString();
     return cachedRequest<Invoice[]>(`/purchase-invoices${params ? `?${params}` : ""}`, LIST_TTL);
   },
+  getCachedPurchaseInvoices: () => readCachedResponse<Invoice[]>("/purchase-invoices"),
+  listPurchaseInvoicePage: (page: number) => cachedRequest<InvoicePage>(`/purchase-invoices?page=${page}`, LIST_TTL),
+  getCachedPurchaseInvoicePage: (page: number) => readCachedResponse<InvoicePage>(`/purchase-invoices?page=${page}`),
   getPurchaseInvoice: (id: string) => request<Invoice>(`/purchase-invoices/${id}`),
   createPurchaseInvoice: (dto: CreateInvoiceDto) =>
     request<Invoice>("/purchase-invoices", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/purchase-invoices", "/reports/dashboard")),
@@ -953,6 +978,7 @@ export const api = {
     request<{ id: string }>(`/transactions/${id}`, { method: "DELETE" }).finally(() => invalidate("/transactions")),
 
   // Drivers
+  getCachedDrivers: () => readCachedResponse<Driver[]>("/drivers"),
   listDrivers: () => cachedRentalRecords<Driver>("drivers", "/drivers", REF_TTL),
   createDriver: (dto: { name: string; licenceNo?: string; phone?: string }) =>
     request<Driver>("/drivers", { method: "POST", body: JSON.stringify(dto) }).finally(() => invalidate("/drivers")),
@@ -1049,8 +1075,8 @@ export const api = {
     cachedRequest<Item[]>("/items").catch(noop);
     cachedRequest<Driver[]>("/drivers").catch(noop);
     cachedRequest<Vehicle[]>("/vehicles").catch(noop);
-    cachedRequest<Invoice[]>("/sales-invoices", LIST_TTL).catch(noop);
-    cachedRequest<Invoice[]>("/purchase-invoices", LIST_TTL).catch(noop);
+    cachedRequest<InvoicePage>("/sales-invoices?page=1", LIST_TTL).catch(noop);
+    cachedRequest<InvoicePage>("/purchase-invoices?page=1", LIST_TTL).catch(noop);
   },
 
   // Reports

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { api, ApiError, CreatePaymentDto, Invoice, PaymentMode } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/Card";
+import { PageLoading } from "@/components/ui/PageLoading";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { inputClass, tdClass, thClass } from "@/components/ui/styles";
@@ -117,7 +118,7 @@ export default function PurchaseInvoiceDetailPage({ params }: { params: Promise<
   if (!invoice) {
     return (
       <AppShell title="Purchase Invoice">
-        {error ? <p className="text-sm text-red-600">{error}</p> : <p className="text-sm text-slate-500">Loading…</p>}
+        {error ? <p className="text-sm text-red-600">{error}</p> : <PageLoading variant="invoice" />}
       </AppShell>
     );
   }

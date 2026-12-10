@@ -5,6 +5,8 @@ import Link from "next/link";
 import { api, Party, PurchasePaymentInvoiceRow } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
+import { CardDataLoading } from "@/components/ui/CardDataLoading";
+import { TableDataLoading } from "@/components/ui/TableDataLoading";
 import { tableWrapClass, thClass, tdClass } from "@/components/ui/styles";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { Badge } from "@/components/ui/Badge";
@@ -35,16 +37,22 @@ export default function PurchasePaymentsReportPage() {
   const [from, setFrom]         = useState(firstOfMonth());
   const [to, setTo]             = useState(today());
   const [partyId, setPartyId]   = useState("");
+  const [loadedQuery, setLoadedQuery] = useState("");
+  const queryKey = `${from}|${to}|${partyId}`;
+  const loading = loadedQuery !== queryKey;
 
   useEffect(() => {
     api.listParties("supplier").then(setParties).catch(() => null);
   }, []);
 
   useEffect(() => {
+    let active = true;
     api.getPurchasePaymentsReport({ from, to, partyId: partyId || undefined })
-      .then((res) => setInvoices(res.invoices))
-      .catch(() => null);
-  }, [from, to, partyId]);
+      .then((res) => { if (active) setInvoices(res.invoices); })
+      .catch(() => null)
+      .finally(() => { if (active) setLoadedQuery(queryKey); });
+    return () => { active = false; };
+  }, [from, to, partyId, queryKey]);
 
   const partyName = partyId ? parties.find((p) => p.id === partyId)?.name : undefined;
 
@@ -76,7 +84,7 @@ export default function PurchasePaymentsReportPage() {
       </div>
 
       <div className="flex flex-col gap-3 sm:hidden">
-        {invoices.map((inv) => (
+        {loading ? <CardDataLoading /> : invoices.map((inv) => (
           <article key={inv.invoice_id} className="relative rounded-lg border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md">
             <Link href={`/purchase-invoices/${inv.invoice_id}`} aria-label={`Open invoice ${inv.invoice_no}`}
               className="absolute inset-0 z-10 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2" />
@@ -107,11 +115,11 @@ export default function PurchasePaymentsReportPage() {
             </div>
           </article>
         ))}
-        {invoices.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No invoices in this period.</p>}
+        {!loading && invoices.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No invoices in this period.</p>}
       </div>
 
       <div className={`${tableWrapClass} hidden sm:block`}>
-        <table className="w-full text-sm">
+        {loading ? <TableDataLoading columns={partyName ? 6 : 7} /> : <table className="w-full text-sm">
           <thead><tr>
             {(partyName ? ["Invoice No", "Invoice Date", "Status", "Total", "Paid", "Balance"] : ["Invoice No", "Supplier", "Invoice Date", "Status", "Total", "Paid", "Balance"])
               .map((h) => <th key={h} className={thClass}>{h}</th>)}
@@ -140,7 +148,7 @@ export default function PurchasePaymentsReportPage() {
               </tr>
             </tfoot>
           )}
-        </table>
+        </table>}
       </div>
     </AppShell>
   );

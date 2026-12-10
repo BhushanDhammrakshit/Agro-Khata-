@@ -5,6 +5,7 @@ import { api, ProfitLoss } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/Card";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
+import { Skeleton } from "@/components/ui/Skeleton";
 
 function fmt(v: number) {
   const abs = Math.abs(v).toLocaleString("en-IN", { minimumFractionDigits: 2 });
@@ -51,10 +52,18 @@ export default function ProfitLossPage() {
   const [data, setData]   = useState<ProfitLoss | null>(null);
   const [from, setFrom]   = useState(firstOfMonth());
   const [to, setTo]       = useState(today());
+  const [loadedQuery, setLoadedQuery] = useState("");
+  const queryKey = `${from}|${to}`;
+  const loading = loadedQuery !== queryKey;
 
   useEffect(() => {
-    api.getProfitLoss({ from, to }).then(setData).catch(() => null);
-  }, [from, to]);
+    let active = true;
+    api.getProfitLoss({ from, to })
+      .then((result) => { if (active) setData(result); })
+      .catch(() => null)
+      .finally(() => { if (active) setLoadedQuery(queryKey); });
+    return () => { active = false; };
+  }, [from, to, queryKey]);
 
   const rows = data ? [
     { label: "Revenue (Sales)",      value: data.revenue,      color: "text-emerald-700 dark:text-emerald-400", bold: false },
@@ -82,7 +91,28 @@ export default function ProfitLossPage() {
         <DateRangeFilter from={from} to={to} onFrom={setFrom} onTo={setTo} />
       </div>
 
-      {data && (
+      {loading ? (
+        <div role="status" aria-label="Loading report" aria-live="polite" className="space-y-6">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+            {Array.from({ length: 5 }, (_, index) => (
+              <Card key={index} className="space-y-3">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-6 w-3/4" />
+              </Card>
+            ))}
+          </div>
+          <div className="grid gap-6 lg:grid-cols-2">
+            {Array.from({ length: 2 }, (_, index) => (
+              <Card key={index} className="space-y-4">
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-3 w-full" />
+                <Skeleton className="h-3 w-5/6" />
+                <Skeleton className="h-3 w-2/3" />
+              </Card>
+            ))}
+          </div>
+        </div>
+      ) : data && (
         <div className="space-y-6">
           {/* KPI cards */}
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">

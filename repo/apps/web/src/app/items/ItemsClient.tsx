@@ -1,11 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { api, ApiError, Item } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { CardDataLoading } from "@/components/ui/CardDataLoading";
+import { TableDataLoading } from "@/components/ui/TableDataLoading";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ActionsMenu, ActionsMenuItem } from "@/components/ui/ActionsMenu";
 import { EditIcon, DeleteIcon, RestoreIcon } from "@/components/ui/icons";
@@ -13,6 +16,7 @@ import { inputClass, tableWrapClass, tdClass, thClass } from "@/components/ui/st
 
 export function ItemsClient({ initialItems }: { initialItems: Item[] }) {
   const [items, setItems] = useState<Item[]>(initialItems);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ name: "", uom: "", salePrice: "", gstRate: "", hsnCode: "", openingStock: "" });
   const [creating, setCreating] = useState(false);
@@ -23,7 +27,11 @@ export function ItemsClient({ initialItems }: { initialItems: Item[] }) {
   const [deleting, setDeleting] = useState(false);
 
   function load() {
-    api.listItems().then(setItems).catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load items."));
+    setLoading(true);
+    api.listItems()
+      .then(setItems)
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load items."))
+      .finally(() => setLoading(false));
   }
 
   function resetForm() {
@@ -103,7 +111,17 @@ export function ItemsClient({ initialItems }: { initialItems: Item[] }) {
   }
 
   return (
-    <AppShell title="Items">
+    <AppShell
+      title="Items"
+      actions={
+        <Link
+          href="/reports/stock-summary"
+          className="inline-flex min-h-9 items-center justify-center whitespace-nowrap rounded-none border border-[var(--color-border)] bg-[var(--color-paper-light)] px-3 py-2 text-xs font-bold text-[var(--color-ink)] hover:bg-[var(--color-paper)] sm:min-h-10 sm:px-4 sm:text-sm"
+        >
+          Stock Summary
+        </Link>
+      }
+    >
       <div className="flex flex-col gap-6">
         <Card>
           <button
@@ -156,7 +174,7 @@ export function ItemsClient({ initialItems }: { initialItems: Item[] }) {
         {error && <p className="text-sm text-red-600">{error}</p>}
 
         <div className="flex flex-col gap-3 sm:hidden">
-          {items.map((item) => (
+          {loading ? <CardDataLoading /> : items.map((item) => (
             <article key={item.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -189,11 +207,11 @@ export function ItemsClient({ initialItems }: { initialItems: Item[] }) {
               </div>
             </article>
           ))}
-          {items.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No items yet.</p>}
+          {!loading && items.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No items yet.</p>}
         </div>
 
         <div className={`${tableWrapClass} hidden sm:block`}>
-          <table className="w-full border-collapse text-sm">
+          {loading ? <TableDataLoading columns={8} /> : <table className="w-full border-collapse text-sm">
             <thead>
               <tr>
                 <th className={thClass}>Name</th>
@@ -222,8 +240,8 @@ export function ItemsClient({ initialItems }: { initialItems: Item[] }) {
                 </tr>
               ))}
             </tbody>
-          </table>
-          {items.length === 0 && <p className="p-4 text-sm text-slate-500">No items yet.</p>}
+          </table>}
+          {!loading && items.length === 0 && <p className="p-4 text-sm text-slate-500">No items yet.</p>}
         </div>
       </div>
 
