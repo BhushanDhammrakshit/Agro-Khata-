@@ -2,9 +2,10 @@ import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
+import type { Request, Response } from 'express';
 import { AppModule } from './app.module';
 
-async function bootstrap() {
+async function createApp() {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   const config = app.get(ConfigService);
 
@@ -15,7 +16,20 @@ async function bootstrap() {
   app.enableCors({ origin: config.get<string>('webOrigin'), credentials: true });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.setGlobalPrefix('api');
+  await app.init();
 
-  await app.listen(config.get<number>('port') ?? 3001);
+  return app;
 }
-bootstrap();
+
+const appPromise = createApp();
+
+export default async function handler(req: Request, res: Response) {
+  const app = await appPromise;
+  return app.getHttpAdapter().getInstance()(req, res);
+}
+
+if (require.main === module) {
+  void appPromise.then((app) =>
+    app.listen(app.get(ConfigService).get<number>('port') ?? 3001),
+  );
+}
