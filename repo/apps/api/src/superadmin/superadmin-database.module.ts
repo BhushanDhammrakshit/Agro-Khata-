@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import pg from 'pg';
 import { Tenant } from '../entities/tenant.entity';
 import { User } from '../entities/user.entity';
 import { PlatformAdmin } from '../entities/platform-admin.entity';
@@ -24,6 +25,7 @@ export const SUPERADMIN_CONNECTION = 'superadmin';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         type: 'postgres',
+        driver: pg,
         host: config.get<string>('database.host'),
         port: config.get<number>('database.port'),
         username: config.get<string>('database.superadminUsername'),
